@@ -1,0 +1,236 @@
+{
+    "card_sizes": {
+        "standard_mtg": {
+            "width": "63mm",
+            "height": "88mm",
+            "radius": "2.5mm",
+            "aliases": [
+                "mtg",
+                "magic",
+                "magic_the_gathering"
+            ]
+        },
+        "standard_sorcery": {
+            "width": "63mm",
+            "height": "88mm",
+            "radius": "4.5mm",
+            "aliases": [
+                "sorcery",
+                "sorcery_contested_realm"
+            ]
+        }
+    },
+    "paper_sizes": {},
+    "layouts": {
+        "letter": {
+            "standard_mtg": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 2,
+                    "num_cols": 4,
+                    "registration": {
+                        "length": "8.04mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "portrait",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 3,
+                    "registration": {
+                        "length": "7.45mm"
+                    }
+                }
+            },
+            "standard_sorcery": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 2,
+                    "num_cols": 4,
+                    "registration": {
+                        "length": "8.04mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "portrait",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 3,
+                    "registration": {
+                        "length": "7.45mm"
+                    }
+                }
+            }
+        },
+        "a4": {
+            "standard_mtg": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 2,
+                    "num_cols": 4,
+                    "registration": {
+                        "length": "9.4mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "portrait",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 3,
+                    "registration": {
+                        "length": "10.5mm"
+                    }
+                }
+            },
+            "standard_sorcery": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 2,
+                    "num_cols": 4,
+                    "registration": {
+                        "length": "9.4mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "portrait",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 3,
+                    "registration": {
+                        "length": "10.5mm"
+                    }
+                }
+            }
+        },
+        "tabloid": {
+            "standard_mtg": {
+                "default": {
+                    "orientation": "portrait",
+                    "version": 1,
+                    "num_rows": 4,
+                    "num_cols": 4,
+                    "registration": {
+                        "length": "26.84mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "18.97mm"
+                    }
+                }
+            },
+            "standard_sorcery": {
+                "default": {
+                    "orientation": "portrait",
+                    "version": 1,
+                    "num_rows": 4,
+                    "num_cols": 4,
+                    "registration": {
+                        "length": "26.84mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "18.97mm"
+                    }
+                }
+            }
+        },
+        "a3": {
+            "standard_mtg": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "6.6mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "13.12mm"
+                    }
+                }
+            },
+            "standard_sorcery": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "6.6mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "13.12mm"
+                    }
+                }
+            }
+        },
+        "arch_b": {
+            "standard_mtg": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "25.15mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 7,
+                    "registration": {
+                        "length": "14.39mm"
+                    }
+                }
+            },
+            "standard_sorcery": {
+                "default": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 6,
+                    "registration": {
+                        "length": "25.15mm"
+                    }
+                },
+                "borderless": {
+                    "orientation": "landscape",
+                    "version": 1,
+                    "num_rows": 3,
+                    "num_cols": 7,
+                    "registration": {
+                        "length": "14.39mm"
+                    }
+                }
+            }
+        }
+    }
+}

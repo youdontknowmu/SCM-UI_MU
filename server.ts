@@ -834,6 +834,29 @@ except Exception:
         } else {
            console.log("[System] Scripts already present and up to date.");
         }
+
+        // Always sync bundled extra layouts (scm-extras layouts_extra.json): existing installs
+        // only get a full copy when create_pdf.py is outdated, so standard_mtg/standard_sorcery
+        // would otherwise stay missing.
+        try {
+          const srcExtras = path.join(sourceToUse, 'assets', 'extra_layouts');
+          const dstExtras = path.join(scmPath, 'assets', 'extra_layouts');
+          if (fs.existsSync(srcExtras)) {
+            fs.mkdirSync(dstExtras, { recursive: true });
+            for (const f of fs.readdirSync(srcExtras)) {
+              if (!f.toLowerCase().endsWith('.json')) continue;
+              const src = path.join(srcExtras, f);
+              const dst = path.join(dstExtras, f);
+              const srcContent = fs.readFileSync(src);
+              if (!fs.existsSync(dst) || !fs.readFileSync(dst).equals(srcContent)) {
+                fs.writeFileSync(dst, srcContent);
+                console.log(`[System] Extra layouts synced: ${f}`);
+              }
+            }
+          }
+        } catch (e: any) {
+          console.error("[Error] Extra layouts sync failed:", e.message);
+        }
       } else {
         console.error("[Error] Source scripts NOT found in bundle. baseAppPath contents:", fs.readdirSync(baseAppPath));
       }
@@ -6513,6 +6536,72 @@ fi
     }
 
     res.json({ success: true, moved, message: `Moved ${moved.length} card(s) to ${targetSection}` });
+  });
+
+  // Pair two cards as one double-sided card: the back image is moved to double_sided/
+  // under the front's exact filename (SCM matches fronts and double-sided backs by name).
+  app.post("/api/card/pair-double-sided", (req, res) => {
+    const { front, back, assetViewMode } = req.body || {};
+    if (typeof front !== 'string' || typeof back !== 'string' || !front.includes(':') || !back.includes(':')) {
+      return res.status(400).json({ error: "Missing or invalid front/back identities" });
+    }
+    if (front === back) return res.status(400).json({ error: "Front and back must be two different cards" });
+
+    const isLibrary = assetViewMode === 'library';
+    const isPlugins = assetViewMode === 'plugins';
+    const targetBase = isPlugins ? pluginsPath : (isLibrary ? libraryPath : path.join(scmPath, 'game'));
+    const sections = ['front', 'back', 'double_sided'];
+
+    const splitId = (id: string) => {
+      const i = id.indexOf(':');
+      return [id.slice(0, i), id.slice(i + 1)];
+    };
+    const [frontType, frontName] = splitId(front);
+    const [backType, backName] = splitId(back);
+    if (!sections.includes(frontType) || !sections.includes(backType)) {
+      return res.status(400).json({ error: "Unknown card section" });
+    }
+    if (frontType !== 'front') {
+      return res.status(400).json({ error: "The front face must be a card from the Fronts section" });
+    }
+    const safe = (n: string) => n && path.basename(n) === n && n !== '.' && n !== '..';
+    if (!safe(frontName) || !safe(backName)) return res.status(400).json({ error: "Invalid file name" });
+
+    const frontFile = path.join(targetBase, 'front', frontName);
+    const backFile = path.join(targetBase, backType, backName);
+    if (!fs.existsSync(frontFile)) return res.status(404).json({ error: `Front not found: ${frontName}` });
+    if (!fs.existsSync(backFile)) return res.status(404).json({ error: `Back not found: ${backName}` });
+
+    try {
+      const dsDir = path.join(targetBase, 'double_sided');
+      fs.mkdirSync(dsDir, { recursive: true });
+      const dsFile = path.join(dsDir, frontName);
+
+      // An existing reverse face for this front goes to the trash instead of being overwritten.
+      let replaced: string | null = null;
+      if (fs.existsSync(dsFile) && path.resolve(dsFile) !== path.resolve(backFile)) {
+        const trashDir = path.join(baseDataPath, '.trash');
+        fs.mkdirSync(trashDir, { recursive: true });
+        replaced = path.join(trashDir, `deleted_${Date.now()}_${frontName}`);
+        fs.renameSync(dsFile, replaced);
+      }
+
+      fs.renameSync(backFile, dsFile);
+
+      // Carry the back's pre-upscale original along, if any.
+      const originalsDir = path.join(targetBase, '.originals');
+      const origSrc = path.join(originalsDir, backType, backName);
+      if (fs.existsSync(origSrc)) {
+        const origDestDir = path.join(originalsDir, 'double_sided');
+        fs.mkdirSync(origDestDir, { recursive: true });
+        try { fs.renameSync(origSrc, path.join(origDestDir, frontName)); } catch (_) {}
+      }
+
+      res.json({ success: true, front: `front:${frontName}`, doubleSided: `double_sided:${frontName}`, replaced: !!replaced });
+    } catch (err: any) {
+      console.error('[Pair DFC] Failed:', err);
+      res.status(500).json({ error: err.message || String(err) });
+    }
   });
 
   app.post("/api/cards/download-zip", async (req, res) => {

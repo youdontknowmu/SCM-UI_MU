@@ -2645,6 +2645,12 @@ export default function App() {
     activeWorkers?: Record<string | number, { cardName: string; status: 'upscaling' | 'completed' }>;
   } | null>(null);
   const [importConflictData, setImportConflictData] = useState<{ items: string[], destination: 'project' | 'library', source: 'library' | 'project' | 'plugins', collisions: string[], backResolution?: 'check' | 'keep' | 'replace' } | null>(null);
+  const [dfcPairDialog, setDfcPairDialog] = useState<{
+    front: { name: string; type: string };
+    back: { name: string; type: string };
+    view: 'project' | 'library' | 'plugins';
+  } | null>(null);
+  const [dfcPairBusy, setDfcPairBusy] = useState(false);
   const [backConflictData, setBackConflictData] = useState<{ items: string[], destination: 'project' | 'library', source: 'library' | 'project' | 'plugins', conflictResolution?: 'check' | 'keep' | 'replace' | 'keep_both' } | null>(null);
   const [fetchConflictData, setFetchConflictData] = useState<{ tempDirId: string, collisions: string[], resolutions: Record<string, 'replace' | 'skip'> } | null>(null);
 
@@ -4953,8 +4959,8 @@ export default function App() {
   };
 
   const cleanUpOutputs = async () => {
-    setTaskProgress({ current: 1, total: 1, message: `Cleaning up workspace...` });
-    addLog("[Project] Cleaning up workspace...");
+    setTaskProgress({ current: 1, total: 1, message: `Cleaning up project...` });
+    addLog("[Project] Cleaning up project...");
     try {
       const res = await fetch('/api/project/clean-up', { method: 'POST' });
       const data = await res.json();
@@ -6669,7 +6675,7 @@ export default function App() {
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <h2 className="text-3xl font-bold tracking-tight">
-                          {assetViewMode === 'project' ? 'Project Workspace' : assetViewMode === 'library' ? 'Library' : 'Plugin Staging'}
+                          {assetViewMode === 'project' ? 'Project' : assetViewMode === 'library' ? 'Library' : 'Plugin Staging'}
                         </h2>
                         <p className="text-white/40">
                           {assetViewMode === 'project'
@@ -6725,7 +6731,7 @@ export default function App() {
                               : "text-white/40 hover:text-white hover:bg-white/5"
                           )}
                         >
-                          Workspace
+                          Project
                         </button>
                         <button
                           onClick={() => {
@@ -6787,7 +6793,7 @@ export default function App() {
                                 className="flex items-center gap-2 px-4 py-2 bg-primary-600/20 hover:bg-primary-600/40 text-primary-400 border border-primary-500/20 rounded-lg text-xs font-bold transition-all active:scale-95"
                               >
                                 <FolderOpen size={14} />
-                                Add to Workspace
+                                Add to Project
                               </button>
                               <button
                                 onClick={async () => {
@@ -6809,7 +6815,7 @@ export default function App() {
                               className="flex items-center gap-2 px-4 py-2 bg-primary-600/20 hover:bg-primary-600/40 text-primary-400 border border-primary-500/20 rounded-lg text-xs font-bold transition-all active:scale-95"
                             >
                               <FolderOpen size={14} />
-                              Add to Workspace
+                              Add to Project
                             </button>
                           )}
 
@@ -7689,7 +7695,7 @@ export default function App() {
                                       <span className="font-bold text-xs uppercase tracking-wider text-white">Card Selector</span>
                                     </div>
                                     <p className="text-[11px] text-white/50">
-                                      Search any card or backing by name and add directly into your project workspace without needing a decklist.
+                                      Search any card or backing by name and add directly into your project without needing a decklist.
                                     </p>
                                   </div>
                                   <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -8510,6 +8516,111 @@ export default function App() {
           </div>
         )}
 
+        {dfcPairDialog && (() => {
+          const basePath = dfcPairDialog.view === 'library' ? '/library' : dfcPairDialog.view === 'plugins' ? '/plugins_staging' : '/game';
+          const thumb = (c: { name: string; type: string }) =>
+            `/api/thumbnail?src=${encodeURIComponent(`${basePath}/${c.type}/${c.name}`)}&v=${cacheBusts[c.name] || 0}`;
+          const canSwap = dfcPairDialog.back.type === 'front';
+          const faces = [
+            { label: 'Front (recto)', card: dfcPairDialog.front },
+            { label: 'Back (verso)', card: dfcPairDialog.back },
+          ];
+          const confirmPair = async () => {
+            const { front, back, view } = dfcPairDialog;
+            setDfcPairBusy(true);
+            try {
+              const res = await fetch('/api/card/pair-double-sided', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ front: `${front.type}:${front.name}`, back: `${back.type}:${back.name}`, assetViewMode: view })
+              });
+              const data = await res.json();
+              if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+              addLog(`[DFC] ${back.name} set as reverse face of ${front.name}${data.replaced ? ' (previous reverse face moved to trash)' : ''}.`);
+              setCacheBusts(prev => ({ ...prev, [front.name]: Date.now() }));
+              setSelectedAssets(new Set());
+              setDfcPairDialog(null);
+              await fetchStatus();
+            } catch (err: any) {
+              addLog(`[Error] Double-sided pairing failed: ${err.message || err}`);
+              alert(`Double-sided pairing failed: ${err.message || err}`);
+            } finally {
+              setDfcPairBusy(false);
+            }
+          };
+          return (
+            <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md" onClick={() => !dfcPairBusy && setDfcPairDialog(null)}>
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                onClick={(e) => e.stopPropagation()}
+                className="bg-[#0f0f13] rounded-2xl w-full max-w-lg border border-white/10 shadow-2xl overflow-hidden"
+              >
+                <div className="p-6 border-b border-white/5 bg-primary-500/10">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-primary-500/20 rounded-lg">
+                      <Layers size={24} className="text-primary-500" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold text-white">Make Double-Sided Card</h2>
+                      <p className="text-primary-500 text-sm">The back image will be saved as the reverse face of the front.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-6 space-y-5">
+                  <div className="flex items-center justify-center gap-4">
+                    {faces.map((f, i) => (
+                      <React.Fragment key={f.label}>
+                        {i === 1 && (
+                          <button
+                            onClick={() => canSwap && setDfcPairDialog(d => d ? { ...d, front: d.back, back: d.front } : d)}
+                            disabled={!canSwap || dfcPairBusy}
+                            className={cn("p-2 rounded-full border border-white/10 text-white/70 transition-all", canSwap ? "hover:bg-white/10 hover:text-white cursor-pointer" : "opacity-30 cursor-not-allowed")}
+                            title={canSwap ? "Swap front and back" : "Only a card from the Fronts section can be the front"}
+                          >
+                            <RefreshCw size={16} />
+                          </button>
+                        )}
+                        <div className="flex flex-col items-center gap-2 w-40">
+                          <span className={cn("text-[10px] font-bold uppercase tracking-wider", i === 0 ? "text-primary-400" : "text-white/50")}>{f.label}</span>
+                          <div className="relative w-40 aspect-[63/88] rounded-lg overflow-hidden border border-white/10 bg-black/40">
+                            <img src={thumb(f.card)} className="absolute inset-0 w-full h-full object-cover" />
+                          </div>
+                          <span className="text-[10px] text-white/60 truncate w-full text-center" title={f.card.name}>{f.card.name}</span>
+                        </div>
+                      </React.Fragment>
+                    ))}
+                  </div>
+
+                  <p className="text-[11px] text-white/40 leading-relaxed">
+                    The back is moved to the double-sided folder and renamed after the front. The front file keeps its name. If this front already had a reverse face, the old one is moved to the trash.
+                  </p>
+
+                  <div className="flex flex-col gap-3">
+                    <button
+                      onClick={confirmPair}
+                      disabled={dfcPairBusy}
+                      className="w-full flex items-center justify-center gap-2 py-3 bg-primary-500 hover:bg-primary-400 disabled:opacity-60 text-white rounded-xl font-bold transition-all"
+                    >
+                      {dfcPairBusy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                      Confirm
+                    </button>
+                    <button
+                      onClick={() => setDfcPairDialog(null)}
+                      disabled={dfcPairBusy}
+                      className="w-full flex items-center justify-center gap-2 py-2 text-white/40 hover:text-white transition-colors text-sm"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          );
+        })()}
+
         {backConflictData && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md">
             <motion.div
@@ -8526,14 +8637,14 @@ export default function App() {
                   <div>
                     <h2 className="text-lg font-bold text-white">Back Image Exists</h2>
                     <p className="text-primary-500 text-sm">
-                      A card back already exists in your workspace.
+                      A card back already exists in your project.
                     </p>
                   </div>
                 </div>
               </div>
 
               <div className="p-6 space-y-6">
-                <p className="text-white/70 text-sm">Do you want to replace the current workspace card back, or keep the existing one and skip adding this new back image?</p>
+                <p className="text-white/70 text-sm">Do you want to replace the current project card back, or keep the existing one and skip adding this new back image?</p>
 
                 <div className="flex flex-col gap-3">
                   <button
@@ -8957,7 +9068,7 @@ export default function App() {
 
                   <div className="p-4 bg-white/5 border border-white/5 rounded-2xl flex items-center justify-between">
                     <div className="space-y-1">
-                      <span className="text-sm font-medium text-white block">Workspace Cleanup</span>
+                      <span className="text-sm font-medium text-white block">Project Cleanup</span>
                       <span className="text-xs text-white/40 block">Delete all images from card image directories.</span>
                     </div>
                     <button
@@ -9044,7 +9155,7 @@ export default function App() {
                 <div className="space-y-3 overflow-y-auto pr-2 custom-scrollbar flex-1 mb-6">
                   {Object.keys(shortcuts).map(action => (
                     <div key={action} className="p-3 bg-white/5 border border-white/5 rounded-2xl flex flex-col gap-2">
-                      <span className="text-xs font-medium text-white/80 capitalize px-1">{action.replace(/([A-Z])/g, ' $1').trim()}</span>
+                      <span className="text-xs font-medium text-white/80 capitalize px-1">{action.replace('tabWorkspace', 'tabProject').replace(/([A-Z])/g, ' $1').trim()}</span>
                       <input
                         type="text"
                         value={shortcuts[action]}
@@ -9930,6 +10041,25 @@ export default function App() {
                 {/* 3. Actions Section */}
                 <div className="h-[1px] w-full bg-white/5 my-1" />
                 <div className="space-y-0.5">
+                  {/* Make double-sided: exactly 2 selected cards, at least one from Fronts */}
+                  {targets.length === 2 && targetCards.every(c => c.type !== 'double_sided') && targetCards.some(c => c.type === 'front') && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setContextMenu(null);
+                        setIsCardArtSubmenuOpen(false);
+                        // Default: first selected card is the front (if it lives in Fronts)
+                        const [a, b] = targetCards[0].type === 'front' ? [targetCards[0], targetCards[1]] : [targetCards[1], targetCards[0]];
+                        const view = assetViewMode === 'plugins' ? 'plugins' : (assetViewMode === 'library' ? 'library' : 'project');
+                        setDfcPairDialog({ front: a, back: b, view });
+                      }}
+                      className={cn(itemBaseCls, "text-primary-300 hover:text-white hover:bg-primary-500/20 group")}
+                      title="Combine these two cards into one double-sided card (choose which face is the front)"
+                    >
+                      <Layers size={14} className="text-primary-400 group-hover:text-primary-300 shrink-0" />
+                      <span className="truncate">Make Double-Sided Card…</span>
+                    </button>
+                  )}
                   {/* Move Section */}
                   {assetViewMode !== 'plugins' && (
                     <button
@@ -11799,7 +11929,7 @@ export default function App() {
                                     handleDownloadCardArt(card, targetMode, 'back');
                                   }}
                                   className="w-full py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-[10px] font-bold transition-colors text-center cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
-                                  title={assetViewMode === 'plugins' ? "Add this card backing to plugins library" : "Add this card backing to workspace"}
+                                  title={assetViewMode === 'plugins' ? "Add this card backing to plugins library" : "Add this card backing to your project"}
                                 >
                                   <PlusCircle size={12} />
                                   <span>{assetViewMode === 'plugins' ? 'Add Back to Plugins' : 'Add Back'}</span>
@@ -11812,7 +11942,7 @@ export default function App() {
                                     handleDownloadCardArt(card, targetMode, 'front');
                                   }}
                                   className="w-full py-1.5 bg-primary-600 hover:bg-primary-500 text-white rounded-lg text-[10px] font-bold transition-colors text-center cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
-                                  title={assetViewMode === 'plugins' ? "Add this card to plugins library" : "Add this card to your active workspace"}
+                                  title={assetViewMode === 'plugins' ? "Add this card to plugins library" : "Add this card to your active project"}
                                 >
                                   <PlusCircle size={12} />
                                   <span>{assetViewMode === 'plugins' ? 'Add Card to Plugins' : 'Add Card'}</span>
