@@ -5812,20 +5812,20 @@ export default function App() {
               collapsed={isSidebarCollapsed}
             />
             <SidebarItem
+              icon={<ImageIcon size={18} />}
+              label="Card Fetcher"
+              active={activeTab === 'assets'}
+              onClick={() => {
+                setActiveTab('assets');
+                setAssetViewMode('plugins'); // card search & download (MPCFill, Scryfall...); Project / Library stay one click away
+              }}
+              collapsed={isSidebarCollapsed}
+            />
+            <SidebarItem
               icon={<Layers size={18} />}
               label="PDF Builder"
               active={activeTab === 'builder'}
               onClick={() => setActiveTab('builder')}
-              collapsed={isSidebarCollapsed}
-            />
-            <SidebarItem
-              icon={<ImageIcon size={18} />}
-              label="Asset Library"
-              active={activeTab === 'assets'}
-              onClick={() => {
-                setActiveTab('assets');
-                setAssetViewMode('library'); // Or project, depending on what they were viewing, but library is fine
-              }}
               collapsed={isSidebarCollapsed}
             />
             <SidebarItem
@@ -10583,22 +10583,22 @@ export default function App() {
           <span className="text-[9px] font-medium font-sans">Dashboard</span>
         </button>
         <button
-          onClick={() => setActiveTab('builder')}
-          className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", activeTab === 'builder' ? "text-primary-500" : "text-white/40")}
-        >
-          <Layers size={20} />
-          <span className="text-[9px] font-medium font-sans">PDF Builder</span>
-        </button>
-        <button
           onClick={() => {
             setActiveTab('assets');
-            setAssetViewMode('library');
+            setAssetViewMode('plugins');
             setSelectedAssets(new Set());
           }}
           className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", activeTab === 'assets' ? "text-primary-500" : "text-white/40")}
         >
           <ImageIcon size={20} />
-          <span className="text-[9px] font-medium font-sans">Assets</span>
+          <span className="text-[9px] font-medium font-sans">Cards</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('builder')}
+          className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", activeTab === 'builder' ? "text-primary-500" : "text-white/40")}
+        >
+          <Layers size={20} />
+          <span className="text-[9px] font-medium font-sans">PDF Builder</span>
         </button>
         <button
           onClick={() => setActiveTab('console')}
