@@ -52,7 +52,8 @@ import {
   AlertTriangle,
   Sparkles,
   Heart,
-  Square
+  Square,
+  Star
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
@@ -3309,9 +3310,33 @@ export default function App() {
   }, [artSourceTab, scryfallFilters, mpcFilters, oneProxyFilters, pokemonFilters]);
 
   // Memoized sorted art results to eliminate sort-on-every-render lag
+  // MPCFill favorite authors (the MPCFill "source" of an image), kept in localStorage
+  const [favoriteAuthors, setFavoriteAuthors] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('scm_mpc_favorite_authors') || '[]');
+      return Array.isArray(v) ? v.filter((x: any) => typeof x === 'string') : [];
+    } catch { return []; }
+  });
+  const [favoritesFirst, setFavoritesFirst] = useState<boolean>(() => localStorage.getItem('scm_mpc_favorites_first') !== 'false');
+  useEffect(() => {
+    try { localStorage.setItem('scm_mpc_favorite_authors', JSON.stringify(favoriteAuthors)); } catch {}
+  }, [favoriteAuthors]);
+  useEffect(() => {
+    try { localStorage.setItem('scm_mpc_favorites_first', String(favoritesFirst)); } catch {}
+  }, [favoritesFirst]);
+  const favoriteAuthorSet = useMemo(() => new Set(favoriteAuthors.map(a => a.toLowerCase())), [favoriteAuthors]);
+  const isFavoriteAuthor = (author?: string) => !!author && favoriteAuthorSet.has(author.toLowerCase());
+  const toggleFavoriteAuthor = (author?: string) => {
+    if (!author) return;
+    setFavoriteAuthors(prev => prev.some(a => a.toLowerCase() === author.toLowerCase())
+      ? prev.filter(a => a.toLowerCase() !== author.toLowerCase())
+      : [...prev, author]);
+  };
+
   const sortedArtResults = useMemo(() => {
+    let list = artResults;
     if (artSourceTab === 'scryfall' && (scryfallFilters.order === 'dpi_desc' || scryfallFilters.order === 'dpi_asc')) {
-      return [...artResults].sort((a, b) => {
+      list = [...artResults].sort((a, b) => {
         const dpiA = a.dpi || (a.image_uris?.png ? 300 : a.highres_image ? 300 : 300);
         const dpiB = b.dpi || (b.image_uris?.png ? 300 : b.highres_image ? 300 : 300);
         if (scryfallFilters.order === 'dpi_desc') return dpiB - dpiA;
@@ -3319,8 +3344,15 @@ export default function App() {
         return 0;
       });
     }
-    return artResults;
-  }, [artResults, artSourceTab, scryfallFilters.order]);
+    // Favorite authors first, each group keeping the selected sort order
+    if (artSourceTab === 'mpcfill' && favoritesFirst && favoriteAuthorSet.size > 0) {
+      const fav: any[] = [];
+      const rest: any[] = [];
+      for (const c of list) (c?.source && favoriteAuthorSet.has(String(c.source).toLowerCase()) ? fav : rest).push(c);
+      if (fav.length) list = [...fav, ...rest];
+    }
+    return list;
+  }, [artResults, artSourceTab, scryfallFilters.order, favoritesFirst, favoriteAuthorSet]);
 
   const [artQueue, setArtQueue] = useState<CardQueueItem[]>([]);
   const [artQueueIndex, setArtQueueIndex] = useState<number>(0);
@@ -3671,19 +3703,19 @@ export default function App() {
       }
 
       // Number keys 1-9: Select corresponding art instantly
-      if (artResults.length > 0 && e.key >= '1' && e.key <= '9') {
+      if (sortedArtResults.length > 0 && e.key >= '1' && e.key <= '9') {
         const idx = parseInt(e.key, 10) - 1;
-        if (idx < artResults.length) {
+        if (idx < sortedArtResults.length) {
           e.preventDefault();
-          handleSelectArtForQueue(artResults[idx]);
+          handleSelectArtForQueue(sortedArtResults[idx]);
           return;
         }
       }
 
       // Enter or Space: Select first art instantly
-      if ((e.key === 'Enter' || e.key === ' ') && artResults.length > 0) {
+      if ((e.key === 'Enter' || e.key === ' ') && sortedArtResults.length > 0) {
         e.preventDefault();
-        handleSelectArtForQueue(artResults[0]);
+        handleSelectArtForQueue(sortedArtResults[0]);
         return;
       }
 
@@ -3697,7 +3729,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isArtPickerOpen, artQueue, artQueueIndex, artResults, autoAdvanceArt, autoPairDfc]);
+  }, [isArtPickerOpen, artQueue, artQueueIndex, artResults, sortedArtResults, autoAdvanceArt, autoPairDfc]);
 
   const handleStartCardByCardDecklist = async () => {
     let rawInput = (pluginState.decklist || '').trim();
@@ -11497,6 +11529,25 @@ export default function App() {
                       </select>
                     </div>
 
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold uppercase tracking-wider text-white/40 block">Favorite Authors</label>
+                      <label
+                        className="flex items-center gap-2 h-[30px] px-2.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white/80 cursor-pointer select-none"
+                        title={favoriteAuthors.length
+                          ? `Favorites (click the star next to an author on a card to add/remove):\n${favoriteAuthors.join('\n')}`
+                          : 'No favorite yet: click the star next to an author name on a card.'}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={favoritesFirst}
+                          onChange={(e) => setFavoritesFirst(e.target.checked)}
+                          className="accent-amber-400"
+                        />
+                        <Star size={12} className={favoriteAuthors.length ? "text-amber-400 fill-amber-400" : "text-white/30"} />
+                        <span className="truncate">Show favorites first{favoriteAuthors.length ? ` (${favoriteAuthors.length})` : ''}</span>
+                      </label>
+                    </div>
+
                     <div className="space-y-1 relative">
                       <div className="flex items-center justify-between">
                         <label className="text-[9px] font-bold uppercase tracking-wider text-white/40 block">Set Filter</label>
@@ -11952,9 +12003,25 @@ export default function App() {
                                 <h4 className="text-xs font-bold text-white truncate" title={card.printed_name && card.printed_name !== card.name ? `${card.printed_name} (${card.name})` : card.name}>
                                   {card.printed_name && card.printed_name !== card.name ? `${card.printed_name} (${card.name})` : card.name}
                                 </h4>
-                                <p className="text-[10px] text-white/40 truncate" title={card.set_name || card.source}>
-                                  {card.set_name || card.source || 'Community'} {card.released_at ? `(${card.released_at.slice(0, 4)})` : ''}
-                                </p>
+                                {artSourceTab === 'mpcfill' && card.source ? (
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); toggleFavoriteAuthor(card.source); }}
+                                      className="shrink-0 p-0.5 rounded hover:bg-white/10 transition-colors cursor-pointer"
+                                      title={isFavoriteAuthor(card.source) ? `Remove ${card.source} from favorite authors` : `Add ${card.source} to favorite authors`}
+                                    >
+                                      <Star size={11} className={isFavoriteAuthor(card.source) ? "text-amber-400 fill-amber-400" : "text-white/30 hover:text-amber-300"} />
+                                    </button>
+                                    <p className={cn("text-[10px] truncate", isFavoriteAuthor(card.source) ? "text-amber-300 font-semibold" : "text-white/40")} title={card.source}>
+                                      {card.source}
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <p className="text-[10px] text-white/40 truncate" title={card.set_name || card.source}>
+                                    {card.set_name || card.source || 'Community'} {card.released_at ? `(${card.released_at.slice(0, 4)})` : ''}
+                                  </p>
+                                )}
                                 {frameEffects && (
                                   <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-white/5 text-[9px] text-primary-300/80 capitalize truncate max-w-full">
                                     {frameEffects}
