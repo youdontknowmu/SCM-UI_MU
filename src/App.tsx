@@ -6444,18 +6444,22 @@ export default function App() {
 
                               <div className="grid grid-cols-2 gap-3">
                                 <div className="space-y-1.5 w-full">
-                                  <label className="text-[10px] font-bold uppercase tracking-widest text-white/20 px-1">X (MM)</label>
+                                  <label className="text-[10px] font-bold uppercase tracking-widest text-white/20 px-1" title="SCM offset unit: pixels at 300 ppi (1 = 0.085 mm), whole numbers only. Axes are those of the landscape back page: seen from the back with portrait cards upright, +X moves the back up and +Y moves it left.">X (px @300 ppi)</label>
                                   <input
                                     type="number"
+                                    step={1}
+                                    title="SCM offset unit: pixels at 300 ppi (1 = 0.085 mm), whole numbers only. Axes are those of the landscape back page: seen from the back with portrait cards upright, +X moves the back up and +Y moves it left."
                                     value={calibration.x}
                                     onChange={(e) => setCalibration(p => ({ ...p, x: e.target.value }))}
                                     className="w-full h-[34px] bg-white/[0.03] border border-white/5 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-primary-500/50 focus:bg-white/[0.05] transition-all text-white/80 font-mono shadow-inner"
                                   />
                                 </div>
                                 <div className="space-y-1.5 w-full">
-                                  <label className="text-[10px] font-bold uppercase tracking-widest text-white/20 px-1">Y (MM)</label>
+                                  <label className="text-[10px] font-bold uppercase tracking-widest text-white/20 px-1" title="SCM offset unit: pixels at 300 ppi (1 = 0.085 mm), whole numbers only. Axes are those of the landscape back page: seen from the back with portrait cards upright, +X moves the back up and +Y moves it left.">Y (px @300 ppi)</label>
                                   <input
                                     type="number"
+                                    step={1}
+                                    title="SCM offset unit: pixels at 300 ppi (1 = 0.085 mm), whole numbers only. Axes are those of the landscape back page: seen from the back with portrait cards upright, +X moves the back up and +Y moves it left."
                                     value={calibration.y}
                                     onChange={(e) => setCalibration(p => ({ ...p, y: e.target.value }))}
                                     className="w-full h-[34px] bg-white/[0.03] border border-white/5 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-primary-500/50 focus:bg-white/[0.05] transition-all text-white/80 font-mono shadow-inner"
@@ -6464,10 +6468,10 @@ export default function App() {
                               </div>
 
                               <div className="space-y-1.5 w-full">
-                                <label className="text-[10px] font-bold uppercase tracking-widest text-white/20 px-1">Angle (Deg)</label>
+                                <label className="text-[10px] font-bold uppercase tracking-widest text-white/20 px-1">Angle (°)</label>
                                 <input
                                   type="number"
-                                  step="0.1"
+                                  step="0.01"
                                   value={calibration.angle}
                                   onChange={(e) => setCalibration(p => ({ ...p, angle: e.target.value }))}
                                   className="w-full h-[34px] bg-white/[0.03] border border-white/5 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-primary-500/50 focus:bg-white/[0.05] transition-all text-white/80 font-mono shadow-inner"
