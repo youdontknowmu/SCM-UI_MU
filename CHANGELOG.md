@@ -2,6 +2,16 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.2 — 09/12/2026
+
+### Nouveautés
+- **Auteurs favoris MPCFill** : étoile devant le nom de l'auteur sur chaque résultat du sélecteur ; case « Show favorites first » à côté de « Sort By » : les images des auteurs favoris passent en tête, chaque groupe gardant le tri choisi (favoris mémorisés par le navigateur).
+- **Vérification de l'offset d'un PDF** (panneau d'offset, « Check a PDF's offset ») : importe un PDF recto/verso SCM avec repères, mesure l'offset déjà appliqué aux versos (précision ±0,2 px, ±0,003°), le compare à l'offset enregistré et propose « Apply my offset » ou « Correct to my offset ». Les rectos sont recopiés à l'identique ; les versos sont traités avec la fonction de SCM, à leur résolution d'origine (une réécriture JPEG qualité 100).
+
+### Corrections
+- Touches 1-9 / Entrée du sélecteur d'images : elles suivent l'ordre affiché (tri DPI Scryfall, favoris).
+- Lancement depuis les sources : Python est de nouveau trouvé hors de l'environnement de SCM.
+
 ## 3.0.12-mu.1 — 09/12/2026
 
 ### Corrections

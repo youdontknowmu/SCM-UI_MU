@@ -4,7 +4,7 @@
   "description": "Silhouette Card Maker UI",
   "author": "SCMUI <Cecilcarnes28@gmail.com>",
   "private": true,
-  "version": "3.0.12-mu.1",
+  "version": "3.0.12-mu.2",
   "type": "module",
   "main": "electron-main.cjs",
   "scripts": {
