@@ -13112,7 +13112,7 @@ function OffsetChecker({ calibration, pythonPath, addLog }: {
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState<string>('');
   const [download, setDownload] = useState<string>('');
-  const [ppi, setPpi] = useState<number>(600);
+  const ppi = 600; // fallback only (back pages that are not a single full-page image)
   const inputRef = useRef<HTMLInputElement>(null);
 
   const mine = { x: Number(calibration.x) || 0, y: Number(calibration.y) || 0, angle: Number(calibration.angle) || 0 };
@@ -13253,14 +13253,6 @@ function OffsetChecker({ calibration, pythonPath, addLog }: {
                 {busy === 'apply' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
                 {status === 'none' ? 'Apply my offset' : 'Correct to my offset'} (x {correction!.x}, y {correction!.y}, {correction!.angle}°)
               </button>
-              <label className="flex items-center gap-2 text-[11px] text-white/50">
-                Output resolution
-                <select value={ppi} onChange={(e) => setPpi(Number(e.target.value))} className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-white/80">
-                  <option value={300} className="bg-[#1a1a20]">300 ppi</option>
-                  <option value={600} className="bg-[#1a1a20]">600 ppi</option>
-                  <option value={1200} className="bg-[#1a1a20]">1200 ppi (slow, heavy)</option>
-                </select>
-              </label>
               {download && (
                 <a href={download} className="px-4 h-[34px] flex items-center gap-2 bg-primary-600 hover:bg-primary-500 rounded-xl text-xs font-bold text-white transition-all">
                   <Download size={14} /> Download corrected PDF
@@ -13270,7 +13262,7 @@ function OffsetChecker({ calibration, pythonPath, addLog }: {
           )}
           {status && status !== 'mine' && (
             <p className="text-[10px] text-white/35 leading-relaxed">
-              The whole PDF is re-rendered as images at the chosen resolution (back pages shifted and rotated). Check the result again before printing: it should then read as your offset.
+              Front pages are kept exactly as they are. Back pages are shifted and rotated with SCM's own method, at their original resolution (one JPEG re-encode at quality 100). Check the result again before printing: it should then read as your offset.
             </p>
           )}
         </div>

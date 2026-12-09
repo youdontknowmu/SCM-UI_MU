@@ -864,7 +864,7 @@ except Exception:
 
         // SCM-UI_MU helper scripts that live next to SCM's own (offset detection)
         try {
-          for (const f of ['detect_offset.py']) {
+          for (const f of ['detect_offset.py', 'offset_backs.py']) {
             const src = path.join(sourceToUse, f);
             const dst = path.join(scmPath, f);
             if (!fs.existsSync(src)) continue;
@@ -1951,7 +1951,8 @@ except Exception:
     }
   });
 
-  // Apply an offset (x, y in px @300 ppi, angle in degrees) to the checked PDF's back pages.
+  // Apply an offset (x, y in px @300 ppi, angle in degrees) to the checked PDF's back pages
+  // (ppi = fallback resolution for back pages that are not a single full-page image).
   app.post('/api/offset/apply', async (req: any, res: any) => {
     const token = offsetToken(req.body?.token);
     if (!token) return res.status(400).json({ error: 'Invalid token' });
@@ -1961,7 +1962,9 @@ except Exception:
     const ppi = [300, 600, 1200].includes(Number(req.body?.ppi)) ? Number(req.body.ppi) : 600;
     if (![x, y, angle].every(Number.isFinite)) return res.status(400).json({ error: 'Invalid offset values' });
     const outPath = path.join(offsetCheckDir, `${token}_offset.pdf`);
-    const r = await runPythonScript('offset_pdf.py', ['--pdf_path', pdfPath, '--output_pdf_path', outPath, '-x', String(x), '-y', String(y), '-a', String(angle), '--ppi', String(ppi)], req.body?.pythonPath, 1800000);
+    // offset_backs.py: SCM's transform on back pages only, at their own image resolution;
+    // front pages are copied untouched.
+    const r = await runPythonScript('offset_backs.py', [pdfPath, outPath, '-x', String(x), '-y', String(y), '-a', String(angle), '--ppi', String(ppi)], req.body?.pythonPath, 1800000);
     if (r.code !== 0 || !fs.existsSync(outPath)) return res.status(500).json({ error: (r.stderr || r.stdout || 'offset failed').trim().split('\n').slice(-3).join(' ') });
     res.json({ success: true, download: `/api/offset/download?token=${token}` });
   });
