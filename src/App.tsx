@@ -237,7 +237,8 @@ export const normalizeDimension = (
   defaultUnit: 'mm' | 'in' = 'mm'
 ): string => {
   if (val === undefined || val === null) return '';
-  const trimmed = val.toString().trim();
+  // Accept a decimal comma ("2,8mm" -> "2.8mm"): SCM only parses dots.
+  const trimmed = val.toString().trim().replace(/(\d),(\d)/g, '$1.$2');
   if (!trimmed || trimmed === '0') return trimmed;
 
   // Fraction support: e.g. "1/8", "1/8\"", "1/8 in", "1/16 in", "1/4\""
@@ -6220,6 +6221,39 @@ export default function App() {
                             </button>
                           </div>
                         </div>
+
+                        {/* Image source presets: front-side crop / extend corners in one click */}
+                        {(() => {
+                          const toUnit = (v: string) => (v ? convertDimensionUnit(v, dimensionUnitPref) : '');
+                          const norm = (v: any) => normalizeDimension(v ?? '', dimensionUnitPref);
+                          const sources = [
+                            { id: 'mpcfill', label: 'MPCFill', crop: '2.8mm', ext: '', title: 'MPCFill images (1200 dpi renders, ~3 mm bleed): Crop Fronts 2.8mm, no Extend Corners. Use 3mm for the 822x1122 MakePlayingCards template.' },
+                            { id: 'scryfall', label: 'Scryfall', crop: '', ext: '3.5mm', title: 'Scryfall images (rounded corners, no bleed): Extend Corners Fronts 3.5mm, no crop.' },
+                            { id: 'none', label: 'Already cut', crop: '', ext: '', title: 'Card-size images with square corners (scans, upscales): no crop, no Extend Corners.' },
+                          ];
+                          const active = sources.find(src => norm(cmdOptions.crop) === norm(toUnit(src.crop)) && norm(cmdOptions.extend_corners) === norm(toUnit(src.ext)));
+                          return (
+                            <div className="flex items-center gap-2 flex-wrap mb-3 px-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-white/50">Image source</span>
+                              {sources.map(src => (
+                                <button
+                                  key={src.id}
+                                  type="button"
+                                  title={src.title}
+                                  onClick={() => setCmdOptions(p => ({ ...p, crop: toUnit(src.crop), extend_corners: toUnit(src.ext) }))}
+                                  className={cn(
+                                    "px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer",
+                                    active?.id === src.id
+                                      ? "bg-primary-500 text-white border-primary-400 shadow"
+                                      : "bg-white/5 text-white/60 border-white/10 hover:text-white hover:bg-white/10"
+                                  )}
+                                >
+                                  {src.label}
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })()}
 
                         <AnimatePresence>
                           {!isAdvancedCollapsed && (
