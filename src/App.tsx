@@ -6800,17 +6800,17 @@ export default function App() {
                         <button
                           onClick={() => {
                             setActiveTab('assets');
-                            setAssetViewMode('project');
+                            setAssetViewMode('plugins');
                             setSelectedAssets(new Set());
                           }}
                           className={cn(
                             "flex-1 py-2 px-3 rounded-lg text-[10px] uppercase font-bold tracking-widest transition-all text-center",
-                            assetViewMode === 'project'
+                            assetViewMode === 'plugins'
                               ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20"
                               : "text-white/40 hover:text-white hover:bg-white/5"
                           )}
                         >
-                          Project
+                          Card Fetcher
                         </button>
                         <button
                           onClick={() => {
@@ -6830,17 +6830,17 @@ export default function App() {
                         <button
                           onClick={() => {
                             setActiveTab('assets');
-                            setAssetViewMode('plugins');
+                            setAssetViewMode('project');
                             setSelectedAssets(new Set());
                           }}
                           className={cn(
                             "flex-1 py-2 px-3 rounded-lg text-[10px] uppercase font-bold tracking-widest transition-all text-center",
-                            assetViewMode === 'plugins'
+                            assetViewMode === 'project'
                               ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20"
                               : "text-white/40 hover:text-white hover:bg-white/5"
                           )}
                         >
-                          Plugins
+                          Project
                         </button>
                       </div>
                     </div>
