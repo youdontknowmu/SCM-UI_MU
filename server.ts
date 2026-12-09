@@ -827,16 +827,6 @@ except Exception:
             needsUpdate = true;
           }
         }
-        // SCM-UI_MU patches to the bundled SCM (e.g. --crop auto) must reach existing installs.
-        try {
-          const targetUtilities = path.join(scmPath, 'utilities.py');
-          if (!needsUpdate && (!fs.existsSync(targetUtilities) || !fs.readFileSync(targetUtilities, 'utf8').includes('AUTO_CROP'))) {
-            needsUpdate = true;
-            console.log("[System] Bundled SCM has newer patches (auto crop). Synchronizing scripts...");
-          }
-        } catch (e: any) {
-          needsUpdate = true;
-        }
         if (needsUpdate) {
            console.log("[System] Initializing / Upgrading scripts from physical resources...");
            copyRecursive(sourceToUse, scmPath);
@@ -1112,24 +1102,106 @@ except Exception:
     }
   };
 
-  app.get('/api/image-dims', (req: any, res: any) => {
+  // Card image profile: which SCM options an image needs, guessed from its pixel size
+  // (and corners for card-size images). Ratios measured on real MPCFill/Scryfall images,
+  // 09/12/2026 (alignment against Scryfall): 1200 dpi renders carry ~2.5-3.2 mm of bleed.
+  type ImageProfile = {
+    width: number; height: number;
+    category: 'render_3mm' | 'mpc_template' | 'scryfall' | 'no_bleed' | 'unknown';
+    label: string;      // short badge text
+    suggest: string;    // suggested SCM option
+    needsCrop: boolean; // true: bleed to remove; false: must not be cropped
+    needsExtendCorners: boolean;
+  };
+  const profileCache = new Map<string, { mtime: number; profile: ImageProfile }>();
+
+  const hasRoundedCorners = async (file: string): Promise<boolean | null> => {
+    try {
+      const ext = path.extname(file).toLowerCase();
+      if (!['.png', '.jpg', '.jpeg', '.bmp'].includes(ext)) return null;
+      const img: any = await Jimp.read(file);
+      const { width, height, data } = img.bitmap;
+      const m = Math.max(1, Math.round(width * 0.004));
+      const pts = [[m, m], [width - 1 - m, m], [m, height - 1 - m], [width - 1 - m, height - 1 - m]];
+      let hits = 0;
+      for (const [x, y] of pts) {
+        const i = (y * width + x) * 4;
+        const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
+        if (a < 128 || (r > 235 && g > 235 && b > 235)) hits++;
+      }
+      return hits >= 3;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  const profileImage = async (file: string): Promise<ImageProfile | null> => {
+    const mtime = fs.statSync(file).mtimeMs;
+    const cached = profileCache.get(file);
+    if (cached && cached.mtime === mtime) return cached.profile;
+    const dims = readImageSize(file);
+    if (!dims || !dims.width || !dims.height) return null;
+    const r = dims.width / dims.height;
+    let p: Omit<ImageProfile, 'width' | 'height'>;
+    if (Math.abs(r - 0.7351) <= 0.0012) {
+      p = { category: 'render_3mm', label: 'Crop 2.8mm', suggest: '--crop 2.8mm', needsCrop: true, needsExtendCorners: false };
+    } else if (Math.abs(r - 0.7326) <= 0.0012) {
+      p = { category: 'mpc_template', label: 'MPC · Crop 3mm', suggest: '--crop 3mm', needsCrop: true, needsExtendCorners: false };
+    } else if (r >= 0.712 && r <= 0.7195) {
+      const rounded = await hasRoundedCorners(file);
+      p = rounded
+        ? { category: 'scryfall', label: 'Extend corners', suggest: '--extend_corners 3.5mm (no crop)', needsCrop: false, needsExtendCorners: true }
+        : { category: 'no_bleed', label: 'No crop', suggest: 'no crop, no extend corners', needsCrop: false, needsExtendCorners: false };
+    } else {
+      p = { category: 'unknown', label: 'Unknown size', suggest: 'check this image', needsCrop: false, needsExtendCorners: false };
+    }
+    const profile = { width: dims.width, height: dims.height, ...p };
+    profileCache.set(file, { mtime, profile });
+    return profile;
+  };
+
+  const resolveAssetSrc = (src: string): string | null => {
+    const roots: [string, string][] = [
+      ['/game/', path.join(scmPath, 'game')],
+      ['/library/', libraryPath],
+      ['/plugins_staging/', pluginsPath],
+    ];
+    const root = roots.find(([prefix]) => src.startsWith(prefix));
+    if (!root) return null;
+    const file = path.resolve(root[1], src.slice(root[0].length));
+    if (!file.startsWith(path.resolve(root[1]) + path.sep) || !fs.existsSync(file)) return null;
+    return file;
+  };
+
+  app.get('/api/image-profile', async (req: any, res: any) => {
     try {
       const src = decodeURIComponent(String(req.query.src || '').split('?')[0]);
-      const roots: [string, string][] = [
-        ['/game/', path.join(scmPath, 'game')],
-        ['/library/', libraryPath],
-        ['/plugins_staging/', pluginsPath],
-      ];
-      const root = roots.find(([prefix]) => src.startsWith(prefix));
-      if (!root) return res.status(400).json({ error: 'Unsupported source' });
-      const file = path.resolve(root[1], src.slice(root[0].length));
-      if (!file.startsWith(path.resolve(root[1]) + path.sep) || !fs.existsSync(file)) {
-        return res.status(404).json({ error: 'Not found' });
-      }
-      const dims = readImageSize(file);
-      if (!dims || !dims.width || !dims.height) return res.status(415).json({ error: 'Unknown image format' });
+      const file = resolveAssetSrc(src);
+      if (!file) return res.status(404).json({ error: 'Not found' });
+      const profile = await profileImage(file);
+      if (!profile) return res.status(415).json({ error: 'Unknown image format' });
       res.setHeader('Cache-Control', 'no-cache');
-      res.json(dims);
+      res.json(profile);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || String(err) });
+    }
+  });
+
+  // Profiles of every front / double-sided image that create_pdf.py will use (project game dir).
+  app.get('/api/cards/profiles', async (_req: any, res: any) => {
+    try {
+      const out: { identity: string; profile: ImageProfile | null }[] = [];
+      for (const section of ['front', 'double_sided']) {
+        const dir = path.join(scmPath, 'game', section);
+        if (!fs.existsSync(dir)) continue;
+        for (const name of fs.readdirSync(dir).sort()) {
+          if (!/\.(png|jpe?g|webp|bmp)$/i.test(name)) continue;
+          const file = path.join(dir, name);
+          if (!fs.statSync(file).isFile()) continue;
+          out.push({ identity: `${section}:${name}`, profile: await profileImage(file) });
+        }
+      }
+      res.json({ success: true, items: out });
     } catch (err: any) {
       res.status(500).json({ error: err.message || String(err) });
     }

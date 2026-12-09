@@ -327,35 +327,6 @@ EXTRANEOUS_FILES = {
     "Icon\r",  # macOS oddball
 }
 
-# Sentinel returned by parse_crop_string("auto"): the crop is computed per image.
-AUTO_CROP = -1.0
-# Bleed above this (per side, mm) is not believable: the image is left uncropped.
-AUTO_CROP_MAX_BLEED_MM = 6.0
-
-
-def auto_bleed_crop_percent(image_width: int, image_height: int, card_width: int, card_height: int, card_width_mm: float) -> tuple[float, float, float]:
-    """Crop percentages that remove an image's own bleed, assuming equal bleed on all sides.
-
-    With bleed b (in card units) the image ratio is (cw + 2b) / (ch + 2b); solving for b gives
-    b = (r * ch - cw) / (2 * (1 - r)). The cropped image then has exactly the card's ratio.
-    Returns (crop_percent_x, crop_percent_y, bleed_mm); (0, 0, 0) when no bleed is detected
-    (image at card ratio or narrower, e.g. Scryfall or already-cut images) or the estimate
-    is not believable.
-    """
-    if image_width <= 0 or image_height <= 0 or card_width <= 0 or card_height <= 0:
-        return 0.0, 0.0, 0.0
-    r = image_width / image_height
-    if r >= 1:
-        return 0.0, 0.0, 0.0
-    b = (r * card_height - card_width) / (2 * (1 - r))
-    bleed_mm = b / card_width * card_width_mm
-    if bleed_mm < 0.2 or bleed_mm > AUTO_CROP_MAX_BLEED_MM:
-        return 0.0, 0.0, max(bleed_mm, 0.0)
-    crop_x = 2 * b / (card_width + 2 * b) * 100
-    crop_y = 2 * b / (card_height + 2 * b) * 100
-    return crop_x, crop_y, bleed_mm
-
-
 def parse_crop_string(crop_string: str | None, card_width: int, card_height: int) -> tuple[float, float]:
     """
     Calculates crop based on various formats.
@@ -368,10 +339,6 @@ def parse_crop_string(crop_string: str | None, card_width: int, card_height: int
         return 0, 0
 
     crop_string = crop_string.strip().lower()
-
-    # "auto": per-image bleed detection (see auto_bleed_crop_percent)
-    if crop_string == "auto":
-        return AUTO_CROP, AUTO_CROP
 
     float_pattern = r"(?:\d+\.\d*|\.\d+|\d+)"  # matches 1.0, .5, or 2
 
@@ -853,18 +820,6 @@ def draw_card_layout(
             active_fit = fit
             active_extend_edges_thickness = extend_edges_thickness
             active_extend_corners_thickness = extend_corners_thickness
-
-        if active_crop_x == AUTO_CROP:
-            img_w, img_h = card_image.size
-            active_crop_x, active_crop_y, bleed_mm = auto_bleed_crop_percent(
-                img_w, img_h, width, height, width / 300 * 25.4
-            )
-            if active_crop_x > 0:
-                print(f"Auto crop: card {i + 1} ({img_w}x{img_h}) bleed {bleed_mm:.2f} mm per side removed")
-            elif bleed_mm > AUTO_CROP_MAX_BLEED_MM:
-                print(f"Auto crop: card {i + 1} ({img_w}x{img_h}) bleed estimate {bleed_mm:.2f} mm not believable, left uncropped")
-            else:
-                print(f"Auto crop: card {i + 1} ({img_w}x{img_h}) no bleed, left uncropped")
 
         # Apply cropping, scaling, and fit mode
         if active_crop_x > 0 or active_crop_y > 0 or active_fit == FitMode.CROP:

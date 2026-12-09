@@ -281,7 +281,6 @@ export const getDimensionUnit = (val: string | number | undefined | null, fallba
 };
 
 export const convertDimensionUnit = (currentStr: string, targetUnit: 'mm' | 'in'): string => {
-  if (currentStr && currentStr.toString().trim().toLowerCase() === 'auto') return 'auto';
   const norm = normalizeDimension(currentStr, targetUnit);
   if (!norm || norm === '0') return '';
 
@@ -2646,6 +2645,7 @@ export default function App() {
     activeWorkers?: Record<string | number, { cardName: string; status: 'upscaling' | 'completed' }>;
   } | null>(null);
   const [importConflictData, setImportConflictData] = useState<{ items: string[], destination: 'project' | 'library', source: 'library' | 'project' | 'plugins', collisions: string[], backResolution?: 'check' | 'keep' | 'replace' } | null>(null);
+  const [generateWarning, setGenerateWarning] = useState<{ items: { identity: string; label: string; reason: string }[]; dominant: string } | null>(null);
   const [dfcPairDialog, setDfcPairDialog] = useState<{
     front: { name: string; type: string };
     back: { name: string; type: string };
@@ -4732,7 +4732,47 @@ export default function App() {
     } catch (e) { }
   };
 
+  // Pre-flight check: flag images whose needs (crop / extend corners) don't match the
+  // current options or the rest of the batch, so they can be removed before printing.
   const generatePDF = async () => {
+    try {
+      const res = await fetch('/api/cards/profiles');
+      const data = await res.json();
+      const items: { identity: string; profile: any }[] = Array.isArray(data?.items) ? data.items : [];
+      const cropVal = normalizeDimension(cmdOptions.crop, dimensionUnitPref);
+      const cropOn = !!cropVal && cropVal !== '0';
+      const extVal = normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref);
+      const extOn = !!extVal && extVal !== '0';
+
+      // Dominant suggestion of the batch (what most images want)
+      const counts: Record<string, number> = {};
+      items.forEach(it => { if (it.profile) counts[it.profile.suggest] = (counts[it.profile.suggest] || 0) + 1; });
+      const dominant = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+      const flagged: { identity: string; label: string; reason: string }[] = [];
+      for (const it of items) {
+        const p = it.profile;
+        const name = it.identity.slice(it.identity.indexOf(':') + 1);
+        if (!p) { flagged.push({ identity: it.identity, label: name, reason: 'Unreadable image size' }); continue; }
+        const reasons: string[] = [];
+        if (p.category === 'unknown') reasons.push(`unusual size ${p.width}x${p.height}, check it`);
+        if (p.needsCrop && !cropOn) reasons.push('has bleed but no crop is set');
+        if (!p.needsCrop && p.category !== 'unknown' && cropOn) reasons.push('no bleed: the crop will cut into the card');
+        if (p.needsExtendCorners && !extOn) reasons.push('rounded corners but extend corners is off');
+        if (!reasons.length && dominant && p.suggest !== dominant) reasons.push(`differs from the rest of the batch (${dominant})`);
+        if (reasons.length) flagged.push({ identity: it.identity, label: name, reason: `${p.label}: ${reasons.join('; ')} — suggested ${p.suggest}` });
+      }
+      if (flagged.length > 0) {
+        setGenerateWarning({ items: flagged, dominant: dominant || '' });
+        return;
+      }
+    } catch (e: any) {
+      addLog(`[Warning] Image check skipped: ${e?.message || e}`);
+    }
+    await runGeneratePDF();
+  };
+
+  const runGeneratePDF = async () => {
     const currentAssets = getCurrentAssets();
     const hasFronts = (currentAssets?.fronts?.length || 0) > 0;
     const hasDoubleSided = (currentAssets?.double_sided?.length || 0) > 0;
@@ -6194,36 +6234,12 @@ export default function App() {
                                 <div className="bg-white/[0.02] border border-white/10 rounded-xl p-3.5 space-y-3">
                                   <label className="text-[11px] font-bold uppercase tracking-wider text-primary-400 block">Crop</label>
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div className="space-y-1.5">
-                                      {cmdOptions.crop === 'auto' ? (
-                                        <div className="space-y-1">
-                                          <label className="text-[10px] font-bold uppercase tracking-wider text-white/60 block">Crop Fronts</label>
-                                          <div className="w-full px-3 py-2 rounded-lg bg-primary-500/10 border border-primary-500/30 text-xs text-primary-300 font-bold">
-                                            Auto (per-image bleed)
-                                          </div>
-                                        </div>
-                                      ) : (
-                                        <DimensionField
-                                          label="Crop Fronts"
-                                          value={cmdOptions.crop}
-                                          onChange={(val) => setCmdOptions(p => ({ ...p, crop: val }))}
-                                          unit={dimensionUnitPref}
-                                        />
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => setCmdOptions(p => ({ ...p, crop: p.crop === 'auto' ? '' : 'auto' }))}
-                                        className={cn(
-                                          "w-full py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-all",
-                                          cmdOptions.crop === 'auto'
-                                            ? "bg-primary-600 text-white border-primary-500"
-                                            : "bg-white/5 text-white/60 border-white/10 hover:text-white hover:bg-white/10"
-                                        )}
-                                        title="Measure each image's own bleed (from its aspect ratio) and remove exactly that. Images without bleed are left uncropped, so MPCFill images with 3 mm, 2.7 mm or no bleed can share one PDF."
-                                      >
-                                        {cmdOptions.crop === 'auto' ? 'Auto crop: ON' : 'Auto crop (MPCFill)'}
-                                      </button>
-                                    </div>
+                                    <DimensionField
+                                      label="Crop Fronts"
+                                      value={cmdOptions.crop}
+                                      onChange={(val) => setCmdOptions(p => ({ ...p, crop: val }))}
+                                      unit={dimensionUnitPref}
+                                    />
                                     <DimensionField
                                       label="Crop Backs"
                                       value={cmdOptions.crop_backs}
@@ -8532,6 +8548,72 @@ export default function App() {
                   <button
                     onClick={() => setImportConflictData(null)}
                     className="w-full flex items-center justify-center gap-2 py-2 text-white/40 hover:text-white transition-colors text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {generateWarning && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md" onClick={() => setGenerateWarning(null)}>
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#0f0f13] rounded-2xl w-full max-w-2xl border border-white/10 shadow-2xl overflow-hidden"
+            >
+              <div className="p-6 border-b border-white/5 bg-amber-500/10">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-amber-500/20 rounded-lg">
+                    <AlertTriangle size={24} className="text-amber-400" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-white">Some images may not suit these settings</h2>
+                    <p className="text-amber-400 text-sm">
+                      {generateWarning.items.length} image{generateWarning.items.length > 1 ? 's' : ''} flagged
+                      {generateWarning.dominant ? ` · most of the batch wants: ${generateWarning.dominant}` : ''}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div className="p-6 space-y-5">
+                <div className="max-h-[45vh] overflow-y-auto space-y-1.5 pr-1">
+                  {generateWarning.items.map(it => (
+                    <div key={it.identity} className="p-2.5 rounded-lg bg-white/[0.03] border border-white/5">
+                      <div className="text-xs font-bold text-white truncate" title={it.label}>{it.label}</div>
+                      <div className="text-[11px] text-white/55 leading-relaxed">{it.reason}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-white/40 leading-relaxed">
+                  Crop and extend corners apply to the whole batch. Remove the flagged images (and print them in a separate PDF with their own settings), or generate anyway.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    onClick={() => {
+                      setSelectedAssets(new Set(generateWarning.items.map(i => i.identity)));
+                      setActiveTab('assets');
+                      setAssetViewMode('project');
+                      setGenerateWarning(null);
+                    }}
+                    className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-white rounded-xl font-bold transition-all text-sm"
+                    title="Select the flagged cards in the Project tab so you can move or remove them"
+                  >
+                    Select flagged cards
+                  </button>
+                  <button
+                    onClick={async () => { setGenerateWarning(null); await runGeneratePDF(); }}
+                    className="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-black rounded-xl font-bold transition-all text-sm"
+                  >
+                    Generate anyway
+                  </button>
+                  <button
+                    onClick={() => setGenerateWarning(null)}
+                    className="sm:w-28 py-3 text-white/40 hover:text-white transition-colors text-sm"
                   >
                     Cancel
                   </button>
@@ -12668,21 +12750,15 @@ const _AssetItem: React.FC<AssetItemProps> = ({
     return imgSrc;
   }, [isFlipped, backFace, backFaceSrc, imgSrc]);
 
-  // Bleed detection from the image's pixel ratio (MTG card 63 x 88 mm, equal bleed on all sides):
-  // ratio r = (63 + 2b) / (88 + 2b)  =>  b = (88r - 63) / (2(1 - r)). Same formula as SCM's --crop auto.
-  const [bleedMm, setBleedMm] = useState<number | null>(null);
+  // Suggested SCM options for this image (server-side profile from pixel size and corners)
+  const [profile, setProfile] = useState<{ category: string; label: string; suggest: string; width: number; height: number } | null>(null);
   useEffect(() => {
-    setBleedMm(null);
+    setProfile(null);
     if (type === 'back' || !imgSrc || !imgSrc.startsWith('/')) return;
     let cancelled = false;
-    fetch(`/api/image-dims?src=${encodeURIComponent(imgSrc)}`)
+    fetch(`/api/image-profile?src=${encodeURIComponent(imgSrc)}`)
       .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (cancelled || !d || !d.width || !d.height) return;
-        const r = d.width / d.height;
-        if (r >= 1) return;
-        setBleedMm((88 * r - 63) / (2 * (1 - r)));
-      })
+      .then(d => { if (!cancelled && d && d.category) setProfile(d); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [imgSrc, type]);
@@ -12806,23 +12882,19 @@ const _AssetItem: React.FC<AssetItemProps> = ({
               </div>
             )}
 
-            {bleedMm !== null && (
+            {profile && (
               <div
                 className={cn(
                   "absolute bottom-2 right-2 z-20 px-1.5 py-0.5 rounded-md text-[9px] font-bold shadow-md border backdrop-blur-md",
-                  bleedMm < 0.2
-                    ? "bg-amber-500/90 text-black border-amber-300/60"
-                    : bleedMm > 6
-                      ? "bg-red-600/90 text-white border-red-400/60"
+                  profile.category === 'unknown'
+                    ? "bg-red-600/90 text-white border-red-400/60"
+                    : profile.category === 'mpc_template' || profile.category === 'no_bleed'
+                      ? "bg-amber-500/90 text-black border-amber-300/60"
                       : "bg-black/70 text-white/85 border-white/15"
                 )}
-                title={bleedMm < 0.2
-                  ? "No bleed detected (card-size image): a fixed crop (e.g. 3mm) would eat into the card. Use Auto crop or no crop."
-                  : bleedMm > 6
-                    ? "Unusual aspect ratio: bleed estimate not believable, check this image."
-                    : `Bleed detected: about ${bleedMm.toFixed(2)} mm per side`}
+                title={`${profile.width}x${profile.height} px · suggested: ${profile.suggest}`}
               >
-                {bleedMm < 0.2 ? 'No bleed' : bleedMm > 6 ? 'Odd ratio' : `Bleed ${bleedMm.toFixed(1)} mm`}
+                {profile.label}
               </div>
             )}
 
