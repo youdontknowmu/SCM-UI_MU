@@ -281,6 +281,7 @@ export const getDimensionUnit = (val: string | number | undefined | null, fallba
 };
 
 export const convertDimensionUnit = (currentStr: string, targetUnit: 'mm' | 'in'): string => {
+  if (currentStr && currentStr.toString().trim().toLowerCase() === 'auto') return 'auto';
   const norm = normalizeDimension(currentStr, targetUnit);
   if (!norm || norm === '0') return '';
 
@@ -6193,12 +6194,36 @@ export default function App() {
                                 <div className="bg-white/[0.02] border border-white/10 rounded-xl p-3.5 space-y-3">
                                   <label className="text-[11px] font-bold uppercase tracking-wider text-primary-400 block">Crop</label>
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <DimensionField
-                                      label="Crop Fronts"
-                                      value={cmdOptions.crop}
-                                      onChange={(val) => setCmdOptions(p => ({ ...p, crop: val }))}
-                                      unit={dimensionUnitPref}
-                                    />
+                                    <div className="space-y-1.5">
+                                      {cmdOptions.crop === 'auto' ? (
+                                        <div className="space-y-1">
+                                          <label className="text-[10px] font-bold uppercase tracking-wider text-white/60 block">Crop Fronts</label>
+                                          <div className="w-full px-3 py-2 rounded-lg bg-primary-500/10 border border-primary-500/30 text-xs text-primary-300 font-bold">
+                                            Auto (per-image bleed)
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <DimensionField
+                                          label="Crop Fronts"
+                                          value={cmdOptions.crop}
+                                          onChange={(val) => setCmdOptions(p => ({ ...p, crop: val }))}
+                                          unit={dimensionUnitPref}
+                                        />
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => setCmdOptions(p => ({ ...p, crop: p.crop === 'auto' ? '' : 'auto' }))}
+                                        className={cn(
+                                          "w-full py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-all",
+                                          cmdOptions.crop === 'auto'
+                                            ? "bg-primary-600 text-white border-primary-500"
+                                            : "bg-white/5 text-white/60 border-white/10 hover:text-white hover:bg-white/10"
+                                        )}
+                                        title="Measure each image's own bleed (from its aspect ratio) and remove exactly that. Images without bleed are left uncropped, so MPCFill images with 3 mm, 2.7 mm or no bleed can share one PDF."
+                                      >
+                                        {cmdOptions.crop === 'auto' ? 'Auto crop: ON' : 'Auto crop (MPCFill)'}
+                                      </button>
+                                    </div>
                                     <DimensionField
                                       label="Crop Backs"
                                       value={cmdOptions.crop_backs}
@@ -12643,6 +12668,25 @@ const _AssetItem: React.FC<AssetItemProps> = ({
     return imgSrc;
   }, [isFlipped, backFace, backFaceSrc, imgSrc]);
 
+  // Bleed detection from the image's pixel ratio (MTG card 63 x 88 mm, equal bleed on all sides):
+  // ratio r = (63 + 2b) / (88 + 2b)  =>  b = (88r - 63) / (2(1 - r)). Same formula as SCM's --crop auto.
+  const [bleedMm, setBleedMm] = useState<number | null>(null);
+  useEffect(() => {
+    setBleedMm(null);
+    if (type === 'back' || !imgSrc || !imgSrc.startsWith('/')) return;
+    let cancelled = false;
+    fetch(`/api/image-dims?src=${encodeURIComponent(imgSrc)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (cancelled || !d || !d.width || !d.height) return;
+        const r = d.width / d.height;
+        if (r >= 1) return;
+        setBleedMm((88 * r - 63) / (2 * (1 - r)));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [imgSrc, type]);
+
   // Thumbnail URLs for ultra-fast, lightweight grid rendering
   const thumbSrc = useMemo(() => {
     if (!imgSrc || imgSrc.startsWith('blob:') || imgSrc.startsWith('data:')) return imgSrc;
@@ -12759,6 +12803,26 @@ const _AssetItem: React.FC<AssetItemProps> = ({
               <div className="absolute bottom-2 left-2 z-20 px-2 py-0.5 bg-primary-600/90 text-white rounded-md text-[9px] font-bold shadow-md flex items-center gap-1 border border-primary-400/40">
                 <Layers size={10} />
                 <span>Double Sided</span>
+              </div>
+            )}
+
+            {bleedMm !== null && (
+              <div
+                className={cn(
+                  "absolute bottom-2 right-2 z-20 px-1.5 py-0.5 rounded-md text-[9px] font-bold shadow-md border backdrop-blur-md",
+                  bleedMm < 0.2
+                    ? "bg-amber-500/90 text-black border-amber-300/60"
+                    : bleedMm > 6
+                      ? "bg-red-600/90 text-white border-red-400/60"
+                      : "bg-black/70 text-white/85 border-white/15"
+                )}
+                title={bleedMm < 0.2
+                  ? "No bleed detected (card-size image): a fixed crop (e.g. 3mm) would eat into the card. Use Auto crop or no crop."
+                  : bleedMm > 6
+                    ? "Unusual aspect ratio: bleed estimate not believable, check this image."
+                    : `Bleed detected: about ${bleedMm.toFixed(2)} mm per side`}
+              >
+                {bleedMm < 0.2 ? 'No bleed' : bleedMm > 6 ? 'Odd ratio' : `Bleed ${bleedMm.toFixed(1)} mm`}
               </div>
             )}
 

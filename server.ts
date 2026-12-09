@@ -827,6 +827,16 @@ except Exception:
             needsUpdate = true;
           }
         }
+        // SCM-UI_MU patches to the bundled SCM (e.g. --crop auto) must reach existing installs.
+        try {
+          const targetUtilities = path.join(scmPath, 'utilities.py');
+          if (!needsUpdate && (!fs.existsSync(targetUtilities) || !fs.readFileSync(targetUtilities, 'utf8').includes('AUTO_CROP'))) {
+            needsUpdate = true;
+            console.log("[System] Bundled SCM has newer patches (auto crop). Synchronizing scripts...");
+          }
+        } catch (e: any) {
+          needsUpdate = true;
+        }
         if (needsUpdate) {
            console.log("[System] Initializing / Upgrading scripts from physical resources...");
            copyRecursive(sourceToUse, scmPath);
@@ -1055,6 +1065,75 @@ except Exception:
 
     return false;
   };
+
+  // Pixel size of a local card image, read from its header only (PNG, JPEG, WebP).
+  // Used by the grid's bleed badge; no decoding, so it stays cheap for large decks.
+  const readImageSize = (file: string): { width: number; height: number } | null => {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const head = Buffer.alloc(64);
+      fs.readSync(fd, head, 0, 64, 0);
+      // PNG: IHDR right after the signature
+      if (head.readUInt32BE(0) === 0x89504e47) {
+        return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
+      }
+      // WebP
+      if (head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WEBP') {
+        const chunk = head.toString('ascii', 12, 16);
+        if (chunk === 'VP8X') return { width: 1 + head.readUIntLE(24, 3), height: 1 + head.readUIntLE(27, 3) };
+        if (chunk === 'VP8 ') return { width: head.readUInt16LE(26) & 0x3fff, height: head.readUInt16LE(28) & 0x3fff };
+        if (chunk === 'VP8L') {
+          const b = head.readUInt32LE(21);
+          return { width: (b & 0x3fff) + 1, height: ((b >> 14) & 0x3fff) + 1 };
+        }
+        return null;
+      }
+      // JPEG: walk the markers up to the first SOFn
+      if (head[0] === 0xff && head[1] === 0xd8) {
+        const size = fs.fstatSync(fd).size;
+        let pos = 2;
+        const buf = Buffer.alloc(10);
+        while (pos < size) {
+          fs.readSync(fd, buf, 0, 10, pos);
+          if (buf[0] !== 0xff) return null;
+          const marker = buf[1];
+          if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { pos += 2; continue; }
+          if (marker === 0xff) { pos += 1; continue; }
+          const len = buf.readUInt16BE(2);
+          if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+            return { height: buf.readUInt16BE(5), width: buf.readUInt16BE(7) };
+          }
+          pos += 2 + len;
+        }
+      }
+      return null;
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+
+  app.get('/api/image-dims', (req: any, res: any) => {
+    try {
+      const src = decodeURIComponent(String(req.query.src || '').split('?')[0]);
+      const roots: [string, string][] = [
+        ['/game/', path.join(scmPath, 'game')],
+        ['/library/', libraryPath],
+        ['/plugins_staging/', pluginsPath],
+      ];
+      const root = roots.find(([prefix]) => src.startsWith(prefix));
+      if (!root) return res.status(400).json({ error: 'Unsupported source' });
+      const file = path.resolve(root[1], src.slice(root[0].length));
+      if (!file.startsWith(path.resolve(root[1]) + path.sep) || !fs.existsSync(file)) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+      const dims = readImageSize(file);
+      if (!dims || !dims.width || !dims.height) return res.status(415).json({ error: 'Unknown image format' });
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json(dims);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || String(err) });
+    }
+  });
 
   // Ultra-fast Thumbnail Generator & Disk Cache
   app.get('/api/thumbnail', async (req: any, res: any) => {
