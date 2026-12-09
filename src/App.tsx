@@ -53,7 +53,8 @@ import {
   Sparkles,
   Heart,
   Square,
-  Star
+  Star,
+  FileSearch
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
@@ -6568,6 +6569,9 @@ export default function App() {
                               </div>
                             </div>
                           </div>
+
+                          {/* Check an existing PDF (e.g. sent by a friend): detect its offset, apply yours */}
+                          <OffsetChecker calibration={calibration} pythonPath={pythonPath} addLog={addLog} />
                         </div>
                       )}
                     </div>
@@ -13094,3 +13098,183 @@ const AssetItem = React.memo<AssetItemProps>(_AssetItem, (prev, next) => {
     prev.uploadedImages === next.uploadedImages
   );
 });
+
+// ---------------------------------------------------------------------------
+// Offset checker: import a PDF, detect the recto/verso offset already applied to its back
+// pages (registration marks of page 2 vs page 1), compare with the saved one, apply yours.
+// ---------------------------------------------------------------------------
+function OffsetChecker({ calibration, pythonPath, addLog }: {
+  calibration: { x: any; y: any; angle: any };
+  pythonPath?: string;
+  addLog: (msg: string) => void;
+}) {
+  const [busy, setBusy] = useState<'detect' | 'apply' | null>(null);
+  const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState<string>('');
+  const [download, setDownload] = useState<string>('');
+  const [ppi, setPpi] = useState<number>(600);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const mine = { x: Number(calibration.x) || 0, y: Number(calibration.y) || 0, angle: Number(calibration.angle) || 0 };
+  const fits = (result?.pairs || []).map((p: any) => p.fit).filter(Boolean);
+  const avg = fits.length ? {
+    x: fits.reduce((a: number, f: any) => a + f.x_offset, 0) / fits.length,
+    y: fits.reduce((a: number, f: any) => a + f.y_offset, 0) / fits.length,
+    angle: fits.reduce((a: number, f: any) => a + f.angle, 0) / fits.length,
+  } : null;
+  const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+  const status = !avg ? null
+    : (near(avg.x, mine.x, 1) && near(avg.y, mine.y, 1) && near(avg.angle, mine.angle, 0.05)) ? 'mine'
+    : (near(avg.x, 0, 1) && near(avg.y, 0, 1) && near(avg.angle, 0, 0.05)) ? 'none'
+    : 'other';
+  // Offsets compose (translations add, angles add): to end up at "mine", apply mine - detected.
+  const correction = avg ? { x: Math.round(mine.x - avg.x), y: Math.round(mine.y - avg.y), angle: Math.round((mine.angle - avg.angle) * 100) / 100 } : null;
+
+  const detect = async (file: File) => {
+    setBusy('detect'); setError(''); setResult(null); setDownload('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      if (pythonPath) fd.append('pythonPath', pythonPath);
+      const res = await fetch('/api/offset/detect', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+      setResult(data);
+      addLog(`[Offset Check] ${file.name}: ${data.pairs?.length || 0} page pair(s) analysed.`);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const apply = async () => {
+    if (!result?.token || !correction) return;
+    setBusy('apply'); setError(''); setDownload('');
+    try {
+      const res = await fetch('/api/offset/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: result.token, ...correction, ppi, pythonPath })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+      setDownload(data.download);
+      addLog(`[Offset Check] Applied x ${correction.x}, y ${correction.y}, angle ${correction.angle}° to ${result.name}.`);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const fmt = (v: number, d = 1) => (v >= 0 ? '+' : '') + v.toFixed(d);
+
+  return (
+    <div className="mt-6 pt-6 border-t border-white/5 space-y-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <div className="w-6 h-6 rounded-full bg-primary-600/20 border border-primary-500/30 flex items-center justify-center text-primary-300"><FileSearch size={12} /></div>
+          <h5 className="text-xs font-bold text-white/60">Check a PDF's offset</h5>
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) detect(f); e.target.value = ''; }}
+        />
+        <button
+          onClick={() => inputRef.current?.click()}
+          disabled={!!busy}
+          className="px-4 h-[34px] flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition-all text-white/80 disabled:opacity-50"
+        >
+          {busy === 'detect' ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+          {busy === 'detect' ? 'Analysing…' : 'Import PDF'}
+        </button>
+      </div>
+      <p className="text-[11px] text-white/40 leading-relaxed">
+        For a recto/verso PDF made with SCM (with registration marks): compares the marks of each back page with its front page and tells which offset was applied. Your saved offset: x {mine.x}, y {mine.y}, angle {mine.angle}°.
+      </p>
+
+      {error && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-300">{error}</div>}
+
+      {result && (
+        <div className="space-y-3">
+          <div className="rounded-xl border border-white/10 overflow-hidden">
+            <table className="w-full text-xs">
+              <thead className="bg-white/[0.03] text-white/50">
+                <tr><th className="text-left px-3 py-2 font-semibold">Pages</th><th className="px-3 py-2 font-semibold">X (px)</th><th className="px-3 py-2 font-semibold">Y (px)</th><th className="px-3 py-2 font-semibold">Angle</th><th className="px-3 py-2 font-semibold">Marks</th></tr>
+              </thead>
+              <tbody>
+                {(result.pairs || []).map((p: any) => (
+                  <tr key={p.pages.join('-')} className="border-t border-white/5 text-white/80 font-mono">
+                    <td className="px-3 py-2 font-sans">{p.pages[0]} / {p.pages[1]}</td>
+                    {p.fit ? (<>
+                      <td className="px-3 py-2 text-center">{fmt(p.fit.x_offset)}</td>
+                      <td className="px-3 py-2 text-center">{fmt(p.fit.y_offset)}</td>
+                      <td className="px-3 py-2 text-center">{fmt(p.fit.angle, 2)}°</td>
+                      <td className="px-3 py-2 text-center">{p.fit.marks_used}</td>
+                    </>) : (
+                      <td colSpan={4} className="px-3 py-2 text-center font-sans text-amber-300">Registration marks not found (front {p.front_marks}, back {p.back_marks})</td>
+                    )}
+                  </tr>
+                ))}
+                {(!result.pairs || result.pairs.length === 0) && (
+                  <tr><td colSpan={5} className="px-3 py-2 text-center text-amber-300">Single-page PDF: no back page to check.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {status && (
+            <div className={cn(
+              "p-3 rounded-xl border text-xs flex items-start gap-2",
+              status === 'mine' ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-300"
+                : status === 'none' ? "bg-amber-500/10 border-amber-500/20 text-amber-300"
+                : "bg-orange-500/10 border-orange-500/20 text-orange-300"
+            )}>
+              {status === 'mine' ? <CheckCircle size={14} className="shrink-0 mt-0.5" /> : <AlertTriangle size={14} className="shrink-0 mt-0.5" />}
+              <span>
+                {status === 'mine' && 'This PDF already has your offset (±1 px, ±0.05°): print it as is.'}
+                {status === 'none' && 'No offset applied: apply yours before printing recto/verso.'}
+                {status === 'other' && `A different offset was applied (x ${fmt(avg!.x)}, y ${fmt(avg!.y)}, ${fmt(avg!.angle, 2)}°). Applying the correction x ${correction!.x}, y ${correction!.y}, ${correction!.angle}° brings it to yours.`}
+              </span>
+            </div>
+          )}
+
+          {status && status !== 'mine' && (
+            <div className="flex items-center gap-3 flex-wrap">
+              <button
+                onClick={apply}
+                disabled={!!busy}
+                className="px-4 h-[34px] flex items-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 rounded-xl text-xs font-bold transition-all text-emerald-400 disabled:opacity-50"
+              >
+                {busy === 'apply' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                {status === 'none' ? 'Apply my offset' : 'Correct to my offset'} (x {correction!.x}, y {correction!.y}, {correction!.angle}°)
+              </button>
+              <label className="flex items-center gap-2 text-[11px] text-white/50">
+                Output resolution
+                <select value={ppi} onChange={(e) => setPpi(Number(e.target.value))} className="bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-white/80">
+                  <option value={300} className="bg-[#1a1a20]">300 ppi</option>
+                  <option value={600} className="bg-[#1a1a20]">600 ppi</option>
+                  <option value={1200} className="bg-[#1a1a20]">1200 ppi (slow, heavy)</option>
+                </select>
+              </label>
+              {download && (
+                <a href={download} className="px-4 h-[34px] flex items-center gap-2 bg-primary-600 hover:bg-primary-500 rounded-xl text-xs font-bold text-white transition-all">
+                  <Download size={14} /> Download corrected PDF
+                </a>
+              )}
+            </div>
+          )}
+          {status && status !== 'mine' && (
+            <p className="text-[10px] text-white/35 leading-relaxed">
+              The whole PDF is re-rendered as images at the chosen resolution (back pages shifted and rotated). Check the result again before printing: it should then read as your offset.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

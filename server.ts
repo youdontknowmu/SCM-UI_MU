@@ -420,7 +420,7 @@ async function startServer() {
 
     // 3. Fallback to system PATH
     try {
-      const { spawnSync } = require('child_process');
+      // spawnSync is imported at the top: require() is not defined when running from source (ESM)
       const cmds = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python'];
       for (const cmd of cmds) {
         const check = spawnSync(cmd, ['--version']);
@@ -860,6 +860,22 @@ except Exception:
           }
         } catch (e: any) {
           console.error("[Error] Extra layouts sync failed:", e.message);
+        }
+
+        // SCM-UI_MU helper scripts that live next to SCM's own (offset detection)
+        try {
+          for (const f of ['detect_offset.py']) {
+            const src = path.join(sourceToUse, f);
+            const dst = path.join(scmPath, f);
+            if (!fs.existsSync(src)) continue;
+            const srcContent = fs.readFileSync(src);
+            if (!fs.existsSync(dst) || !fs.readFileSync(dst).equals(srcContent)) {
+              fs.writeFileSync(dst, srcContent);
+              console.log(`[System] Helper script synced: ${f}`);
+            }
+          }
+        } catch (e: any) {
+          console.error("[Error] Helper script sync failed:", e.message);
         }
       } else {
         console.error("[Error] Source scripts NOT found in bundle. baseAppPath contents:", fs.readdirSync(baseAppPath));
@@ -1898,6 +1914,67 @@ except Exception:
   });
 
   const upload = multer({ dest: path.join(baseDataPath, 'temp-uploads') });
+
+  // ---- Offset check for an existing PDF (e.g. a PDF sent by a friend) ----
+  // detect_offset.py compares the registration marks of each back page with its front page.
+  const offsetCheckDir = path.join(baseDataPath, 'temp-uploads', 'offset-check');
+  const runPythonScript = (script: string, args: string[], pythonPath?: string, timeoutMs = 600000): Promise<{ code: number; stdout: string; stderr: string }> =>
+    new Promise((resolve) => {
+      const py = resolvePythonExecutable(pythonPath);
+      if (!py) return resolve({ code: -1, stdout: '', stderr: 'Python interpreter not found' });
+      const child = spawn(py, ['-u', script, ...args], { cwd: scmPath });
+      let stdout = '', stderr = '';
+      const timer = setTimeout(() => { try { child.kill(); } catch (_) {} }, timeoutMs);
+      child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
+      child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+      child.on('close', (code: number) => { clearTimeout(timer); resolve({ code: code ?? -1, stdout, stderr }); });
+      child.on('error', (e: any) => { clearTimeout(timer); resolve({ code: -1, stdout, stderr: e.message }); });
+    });
+  const offsetToken = (t: any) => (typeof t === 'string' && /^[a-f0-9]{16,64}$/.test(t)) ? t : null;
+
+  app.post('/api/offset/detect', upload.single('file'), async (req: any, res: any) => {
+    const file = req.file;
+    if (!file) return res.status(400).json({ error: 'No PDF received' });
+    try {
+      fs.mkdirSync(offsetCheckDir, { recursive: true });
+      const token = crypto.randomBytes(12).toString('hex');
+      const pdfPath = path.join(offsetCheckDir, `${token}.pdf`);
+      fs.renameSync(file.path, pdfPath);
+      fs.writeFileSync(path.join(offsetCheckDir, `${token}.json`), JSON.stringify({ originalName: file.originalname || 'document.pdf' }));
+      const r = await runPythonScript('detect_offset.py', [pdfPath, '--json'], req.body?.pythonPath);
+      if (r.code !== 0) return res.status(500).json({ error: (r.stderr || r.stdout || 'detection failed').trim().split('\n').slice(-3).join(' ') });
+      const data = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+      res.json({ success: true, token, name: file.originalname, ...data });
+    } catch (err: any) {
+      try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
+      res.status(500).json({ error: err.message || String(err) });
+    }
+  });
+
+  // Apply an offset (x, y in px @300 ppi, angle in degrees) to the checked PDF's back pages.
+  app.post('/api/offset/apply', async (req: any, res: any) => {
+    const token = offsetToken(req.body?.token);
+    if (!token) return res.status(400).json({ error: 'Invalid token' });
+    const pdfPath = path.join(offsetCheckDir, `${token}.pdf`);
+    if (!fs.existsSync(pdfPath)) return res.status(404).json({ error: 'Checked PDF not found, import it again' });
+    const x = Math.round(Number(req.body?.x)), y = Math.round(Number(req.body?.y)), angle = Number(req.body?.angle);
+    const ppi = [300, 600, 1200].includes(Number(req.body?.ppi)) ? Number(req.body.ppi) : 600;
+    if (![x, y, angle].every(Number.isFinite)) return res.status(400).json({ error: 'Invalid offset values' });
+    const outPath = path.join(offsetCheckDir, `${token}_offset.pdf`);
+    const r = await runPythonScript('offset_pdf.py', ['--pdf_path', pdfPath, '--output_pdf_path', outPath, '-x', String(x), '-y', String(y), '-a', String(angle), '--ppi', String(ppi)], req.body?.pythonPath, 1800000);
+    if (r.code !== 0 || !fs.existsSync(outPath)) return res.status(500).json({ error: (r.stderr || r.stdout || 'offset failed').trim().split('\n').slice(-3).join(' ') });
+    res.json({ success: true, download: `/api/offset/download?token=${token}` });
+  });
+
+  app.get('/api/offset/download', (req: any, res: any) => {
+    const token = offsetToken(req.query.token);
+    if (!token) return res.status(400).end();
+    const outPath = path.join(offsetCheckDir, `${token}_offset.pdf`);
+    if (!fs.existsSync(outPath)) return res.status(404).end();
+    let name = 'document.pdf';
+    try { name = JSON.parse(fs.readFileSync(path.join(offsetCheckDir, `${token}.json`), 'utf8')).originalName || name; } catch (_) {}
+    res.download(outPath, name.replace(/\.pdf$/i, '') + '_offset.pdf');
+  });
 
   app.post('/api/upload', upload.single('file'), (req, res) => {
     if (!req.file) return res.status(400).json({ error: "No file uploaded" });
