@@ -8711,7 +8711,24 @@ fi
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        // In dev the data folders live inside the project: don't let PDF generation,
+        // downloads or caches trigger a Vite reload of the page.
+        watch: {
+          ignored: [
+            '**/src/silhouette-card-maker-3.0.0/**',
+            '**/src/projects/**',
+            '**/src/Library/**',
+            '**/cache/**',
+            '**/.trash/**',
+            '**/dist/**',
+            '**/*.pdf',
+            '**/*.py',
+            '**/*.log',
+          ],
+        },
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
