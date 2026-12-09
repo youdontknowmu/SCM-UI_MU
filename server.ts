@@ -19,6 +19,10 @@ async function startServer() {
   app.use(express.json({ limit: '250mb' }));
   app.use(express.urlencoded({ limit: '250mb', extended: true }));
 
+  // SCM-UI_MU fork: update checks and the remote version policy (forced updates, plugin
+  // kill-switch) come from the fork, never from the upstream repo, so an upstream
+  // release can't overwrite this build. The fork is private: checks simply find nothing.
+  const UPDATE_REPO = 'youdontknowmu/SCM-UI_MU';
   const isProd = process.env.NODE_ENV === 'production';
   const isElectron = !!process.env.USER_DATA_PATH;
   
@@ -1494,7 +1498,7 @@ except Exception:
     }
 
     try {
-      const res = await fetch(`https://raw.githubusercontent.com/TomatoMan280/SCM-UI/main/version-policy.json?t=${now}`, {
+      const res = await fetch(`https://raw.githubusercontent.com/${UPDATE_REPO}/main/version-policy.json?t=${now}`, {
         headers: {
           'User-Agent': 'SCMUI-App',
           'Cache-Control': 'no-cache'
@@ -1567,7 +1571,7 @@ except Exception:
       if (!forceRefresh && rawReleasesCache && (now - rawReleasesCache.timestamp < 300000)) {
         ghReleases = rawReleasesCache.data;
       } else {
-        const ghRes = await fetch('https://api.github.com/repos/TomatoMan280/SCM-UI/releases', {
+        const ghRes = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases`, {
           headers: {
             'User-Agent': 'SCMUI-App',
             'Accept': 'application/vnd.github.v3+json'
@@ -1611,7 +1615,7 @@ except Exception:
           primaryAsset = {
             name: `SCMUI-${r.tag_name}.zip`,
             size: 0,
-            downloadUrl: `https://github.com/TomatoMan280/SCM-UI/archive/refs/tags/${r.tag_name}.zip`,
+            downloadUrl: `https://github.com/${UPDATE_REPO}/archive/refs/tags/${r.tag_name}.zip`,
             isInstaller: false,
             isPreferred: true
           };
@@ -1653,7 +1657,7 @@ except Exception:
           isCurrent: false,
           isNewer: true,
           notes: 'Automatic background update with performance improvements.',
-          htmlUrl: 'https://github.com/TomatoMan280/SCM-UI/releases',
+          htmlUrl: `https://github.com/${UPDATE_REPO}/releases`,
           primaryAsset: {
             name: `SCMUI-Setup-${policy.minRequiredVersion || '3.0.12'}.exe`,
             size: 28500000,
@@ -8762,7 +8766,7 @@ fi
       try {
         console.log('[SCMUI] Checking for SCMUI updates and version policy on startup...');
         const [ghRes, policy] = await Promise.all([
-          fetch('https://api.github.com/repos/TomatoMan280/SCM-UI/releases', {
+          fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases`, {
             headers: {
               'User-Agent': 'SCMUI-App',
               'Accept': 'application/vnd.github.v3+json'

@@ -4,7 +4,7 @@
   "description": "Silhouette Card Maker UI",
   "author": "SCMUI <Cecilcarnes28@gmail.com>",
   "private": true,
-  "version": "3.0.12",
+  "version": "3.0.12-mu.1",
   "type": "module",
   "main": "electron-main.cjs",
   "scripts": {
@@ -28,8 +28,8 @@
     "copyright": "Copyright © 2026 SCMUI",
     "publish": {
       "provider": "github",
-      "owner": "TomatoMan280",
-      "repo": "SCM-UI"
+      "owner": "youdontknowmu",
+      "repo": "SCM-UI_MU"
     },
     "directories": {
       "output": "release/"

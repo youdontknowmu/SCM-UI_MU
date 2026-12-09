@@ -1,76 +1,47 @@
-name: Build SCMUI Desktop App
+name: Build SCMUI-MU (Windows)
 
+# Builds the Windows installer only when asked:
+# - push a tag "v*" (e.g. v3.0.12-mu.1): build + GitHub release with the .exe attached
+# - "Run workflow" in the Actions tab: build only, .exe downloadable from the run's artifacts
 on:
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-  workflow_dispatch: # Allows you to run this workflow manually from the Actions tab
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    
-    runs-on: ${{ matrix.os }}
-
+  build-windows:
+    runs-on: windows-latest
     steps:
-    - name: Check out repository
-      uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: 20
-        cache: 'npm'
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
 
-    - name: Install dependencies
-      run: npm install
+      # --ignore-scripts: skip install.cjs (global pip install, useless for packaging)
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
 
-    - name: Build macOS app (.dmg)
-      if: matrix.os == 'macos-latest'
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: npm run desktop:build:mac
+      - name: Build Windows installer
+        run: npm run build && npx electron-builder --win --publish never
 
-    - name: Build Windows app (.exe)
-      if: matrix.os == 'windows-latest'
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: npm run desktop:build:win
+      - name: Upload installer (run artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SCMUI-MU-Windows
+          path: |
+            release/*.exe
+            release/*.exe.blockmap
 
-    - name: Build Linux app (.AppImage and .deb)
-      if: matrix.os == 'ubuntu-latest'
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: npm run desktop:build:linux
-
-    - name: Upload macOS Artifacts
-      if: matrix.os == 'macos-latest'
-      uses: actions/upload-artifact@v4
-      with:
-        name: SCMUI-macOS-Build
-        path: |
-          release/*.dmg
-          release/*.zip
-          
-    - name: Upload Windows Artifacts
-      if: matrix.os == 'windows-latest'
-      uses: actions/upload-artifact@v4
-      with:
-        name: SCMUI-Windows-Build
-        path: |
-          release/*.exe
-          release/*.exe.blockmap
-
-    - name: Upload Linux Artifacts
-      if: matrix.os == 'ubuntu-latest'
-      uses: actions/upload-artifact@v4
-      with:
-        name: SCMUI-Linux-Build
-        path: |
-          release/*.AppImage
-          release/*.deb
-
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
+          prerelease: false
