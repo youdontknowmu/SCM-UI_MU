@@ -287,6 +287,39 @@ export const getDimensionUnit = (val: string | number | undefined | null, fallba
 // Crop Fronts value meaning "per image": SCM-UI_MU builds a --crop_map from each image's profile.
 export const PER_IMAGE_CROP = 'per-image';
 
+// SCM-UI_MU defaults (the settings used by the printing circle): A4 borderless MTG, 4 registration
+// marks, saved offset applied, per-image crop for MPCFill images, Extend corners 3mm for
+// rounded-corner images (Scryfall, Card Conjurer; no effect on images that already have bleed).
+export const DEFAULT_CMD_OPTIONS = {
+  specialty: 'none',
+  card_size: 'standard_mtg',
+  paper_size: 'a4',
+  registration: '4',
+  registration_orientation: 'default',
+  borderless: true,
+  only_fronts: false,
+  fit: 'stretch',
+  extend_corners: "3mm",
+  extend_corners_backs: "",
+  extend_bleed: "",
+  extend_bleed_backs: "",
+  extend_edges: "",
+  extend_edges_backs: "",
+  ppi: 1200,
+  quality: 100,
+  load_offset: true,
+  skip: "",
+  show_outline: false,
+  crop: PER_IMAGE_CROP,
+  crop_backs: "",
+  label: "",
+  output_images: false,
+  output_path: "",
+  doubleSided: false, // UI convenience
+};
+// Recto/verso offset of the circle's printer (G650 + PrintFab, validated 27/11/2026)
+export const DEFAULT_CALIBRATION = { x: 0, y: 6, angle: 0.31, sheet: 'a4-calibration.pdf' };
+
 export const convertDimensionUnit = (currentStr: string, targetUnit: 'mm' | 'in'): string => {
   if (currentStr === PER_IMAGE_CROP) return PER_IMAGE_CROP;
   const norm = normalizeDimension(currentStr, targetUnit);
@@ -3057,33 +3090,7 @@ export default function App() {
         return parsed;
       } catch (e) {}
     }
-    return {
-      specialty: 'none',
-      card_size: 'standard',
-      paper_size: 'letter',
-      registration: '3',
-      registration_orientation: 'default',
-      borderless: false,
-      only_fronts: false,
-      fit: 'stretch',
-      extend_corners: "",
-      extend_corners_backs: "",
-      extend_bleed: "",
-      extend_bleed_backs: "",
-      extend_edges: "",
-      extend_edges_backs: "",
-      ppi: 1200,
-      quality: 100,
-      load_offset: true,
-      skip: "",
-      show_outline: false,
-      crop: "",
-      crop_backs: "",
-      label: "",
-      output_images: false,
-      output_path: "",
-      doubleSided: false, // UI convenience
-    };
+    return { ...DEFAULT_CMD_OPTIONS };
   });
 
   useEffect(() => {
@@ -3101,12 +3108,7 @@ export default function App() {
 
   const [calibration, setCalibration] = useState(() => {
     const saved = localStorage.getItem('scm_calibration');
-    return saved ? JSON.parse(saved) : {
-      x: 0,
-      y: 0,
-      angle: 0.0,
-      sheet: 'letter-calibration.pdf'
-    };
+    return saved ? JSON.parse(saved) : { ...DEFAULT_CALIBRATION };
   });
 
   useEffect(() => {
@@ -6288,9 +6290,9 @@ export default function App() {
                           const norm0 = (v: any) => (v === PER_IMAGE_CROP ? v : normalizeDimension(v ?? '', dimensionUnitPref));
                           const norm = (v: any) => normalizeDimension(v ?? '', dimensionUnitPref);
                           const sources = [
-                            { id: 'mpcfill-per-image', label: 'MPCFill (per image)', crop: PER_IMAGE_CROP, ext: '', title: 'Each image gets the crop shown on its badge: MPCFill renders 2.8mm or 2.9mm depending on their canvas, card-size MPCFill images 2.8mm (flagged), Scryfall / scans / already cut images none. Unknown sizes are not cropped. No Extend Corners.' },
+                            { id: 'mpcfill-per-image', label: 'Auto (per image)', crop: PER_IMAGE_CROP, ext: '3mm', title: 'Each image gets the crop shown on its badge: MPCFill renders 2.8mm or 2.9mm depending on their canvas, card-size MPCFill images 2.8mm (flagged), Scryfall / scans / already cut images none. Unknown sizes are not cropped. Extend Corners 3mm fills rounded corners (no effect on images with bleed).' },
                             { id: 'mpcfill', label: 'MPCFill 2.8mm', crop: '2.8mm', ext: '', title: 'MPCFill images (1200 dpi renders, ~3 mm bleed): Crop Fronts 2.8mm for the whole batch, no Extend Corners.' },
-                            { id: 'scryfall', label: 'Scryfall', crop: '', ext: '3.5mm', title: 'Scryfall images (rounded corners, no bleed): Extend Corners Fronts 3.5mm, no crop.' },
+                            { id: 'scryfall', label: 'Scryfall', crop: '', ext: '3mm', title: 'Scryfall images (rounded corners, no bleed): Extend Corners Fronts 3mm, no crop. Scryfall corners are 2.7mm: 3mm covers them with less corner smearing than 3.5mm.' },
                             { id: 'none', label: 'Already cut', crop: '', ext: '', title: 'Card-size images with square corners (scans, upscales): no crop, no Extend Corners.' },
                           ];
                           const active = sources.find(src => norm0(cmdOptions.crop) === norm0(toUnit(src.crop)) && norm(cmdOptions.extend_corners) === norm(toUnit(src.ext)));
@@ -6313,6 +6315,19 @@ export default function App() {
                                   {src.label}
                                 </button>
                               ))}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!window.confirm('Reset all PDF options to the defaults (A4, standard_mtg, borderless, 4 registration marks, saved offset applied, Auto crop per image, Extend corners 3mm) and the offset to 0 / 6 / 0.31?')) return;
+                                  setCmdOptions({ ...DEFAULT_CMD_OPTIONS });
+                                  setCalibration({ ...DEFAULT_CALIBRATION });
+                                  addLog('[System] PDF options and offset reset to the defaults.');
+                                }}
+                                title="A4, standard_mtg, borderless, 4 registration marks, apply saved offset, Auto (per image) crop, Extend corners 3mm, offset 0 / 6 / 0.31"
+                                className="ml-auto px-3 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-white/10 text-white/40 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+                              >
+                                Reset to defaults
+                              </button>
                             </div>
                           );
                         })()}

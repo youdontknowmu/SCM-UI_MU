@@ -2,6 +2,15 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.4 — 15/12/2026
+
+(voir 3.0.12-mu.3 pour le détail du recadrage par image)
+
+### Changements
+- **Réglages par défaut du cercle** (nouvelle installation, ou bouton « Reset to defaults » à côté des préréglages) : standard_mtg, A4, borderless, 4 repères, offset enregistré appliqué, crop « Auto (per image) », Extend corners 3mm ; offset 0 / 6 / 0,31 ; planche de calibration A4.
+- Préréglage « MPCFill (per image) » renommé **« Auto (per image) »** et réglé avec Extend corners 3mm (sans effet sur les images avec bleed, remplit les coins Scryfall / Card Conjurer).
+- Préréglage Scryfall : Extend corners **3mm** au lieu de 3.5mm (coins Scryfall mesurés à 2,71 mm sur 16 images ; moitié moins de retouche à la pointe des coins).
+
 ## 3.0.12-mu.3 — 15/12/2026
 
 ### Nouveautés
