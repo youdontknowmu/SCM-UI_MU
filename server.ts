@@ -1137,7 +1137,7 @@ except Exception:
   // 09/12/2026 (alignment against Scryfall): 1200 dpi renders carry ~2.5-3.2 mm of bleed.
   type ImageProfile = {
     width: number; height: number;
-    category: 'render_3mm' | 'mpc_template' | 'scryfall' | 'no_bleed' | 'unknown';
+    category: 'render_3mm' | 'mpc_template' | 'mpc_cardsize' | 'scryfall' | 'no_bleed' | 'unknown';
     label: string;      // short badge text
     suggest: string;    // suggested SCM option
     needsCrop: boolean; // true: bleed to remove; false: must not be cropped
@@ -1176,12 +1176,18 @@ except Exception:
     if (Math.abs(r - 0.7351) <= 0.0012) {
       p = { category: 'render_3mm', label: 'Crop 2.8mm', suggest: '--crop 2.8mm', needsCrop: true, needsExtendCorners: false };
     } else if (Math.abs(r - 0.7326) <= 0.0012) {
-      p = { category: 'mpc_template', label: 'MPC · Crop 3/3.3', suggest: '--crop 3mm (per image: 3.0 wide / 3.3 high)', needsCrop: true, needsExtendCorners: false };
+      p = { category: 'mpc_template', label: 'Crop 2.9mm', suggest: '--crop 2.9mm', needsCrop: true, needsExtendCorners: false };
     } else if (r >= 0.712 && r <= 0.7195) {
       const rounded = await hasRoundedCorners(file);
+      // MPCFill images always carry bleed (MPC requires it), even when the canvas has card
+      // proportions (e.g. 1488x2079 renders): no crop there leaves a ~5 mm black border.
+      // Safety net: 2.8 mm, flagged for checking. Other card-size images (scans, upscales) have none.
+      const fromMpcFill = /\(MPC\b/i.test(path.basename(file));
       p = rounded
         ? { category: 'scryfall', label: 'Extend corners', suggest: '--extend_corners 3.5mm (no crop)', needsCrop: false, needsExtendCorners: true }
-        : { category: 'no_bleed', label: 'No crop', suggest: 'no crop, no extend corners', needsCrop: false, needsExtendCorners: false };
+        : fromMpcFill
+          ? { category: 'mpc_cardsize', label: 'Crop 2.8mm ?', suggest: '--crop 2.8mm (card-size MPCFill image, check it)', needsCrop: true, needsExtendCorners: false }
+          : { category: 'no_bleed', label: 'No crop', suggest: 'no crop, no extend corners', needsCrop: false, needsExtendCorners: false };
     } else {
       p = { category: 'unknown', label: 'Unknown size', suggest: 'check this image', needsCrop: false, needsExtendCorners: false };
     }
@@ -1204,11 +1210,13 @@ except Exception:
   };
 
   // Per-image crop for SCM's --crop_map (SCM-UI_MU patch), in --crop mm semantics.
-  // Values measured on synthetic templates (art exactly 63.0 x 88.0 mm on the page):
-  // 1200 dpi renders 2.8 / 2.8; MakePlayingCards 822x1122 template 3.0 (width) / 3.3 (height).
+  // Values measured on real prints (15/12/2026, black border between cut line and frame vs
+  // Scryfall): 0.7351 renders 2.8 (modern frame within 0.05 mm of real cards); 0.7326 renders
+  // 2.85 wide / 2.95 high -> 2.9; card-size MPCFill images: 2.8 as a safety net.
   const PER_IMAGE_CROP: Record<string, [number, number]> = {
     render_3mm: [2.8, 2.8],
-    mpc_template: [3.0, 3.3],
+    mpc_template: [2.9, 2.9],
+    mpc_cardsize: [2.8, 2.8],
     scryfall: [0, 0],
     no_bleed: [0, 0],
   };

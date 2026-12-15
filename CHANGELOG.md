@@ -5,12 +5,16 @@ Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 ## 3.0.12-mu.3 — 15/12/2026
 
 ### Nouveautés
-- **Recadrage par image** : préréglage « MPCFill (per image) » (champ Crop Fronts « Per image (badges) »). Chaque image reçoit le recadrage de son gabarit : rendus 1200 dpi 2.8 mm, gabarit MakePlayingCards 822×1122 3.0 mm en largeur / 3.3 mm en hauteur, images au format carte (Scryfall, déjà découpées) aucun ; format inconnu non recadré et signalé. Plus besoin de séparer les lots. Vérifié sur gabarits de synthèse : illustration à 62,99 × 87,97 mm pour les deux gabarits (contre 63,16 × 88,14 / 62,82 × 87,12 avec un crop unique de 2.9 mm).
+- **Recadrage par image** : préréglage « MPCFill (per image) » (champ Crop Fronts « Per image (badges) »). Chaque image reçoit le recadrage affiché sur son badge : rendus MPCFill 2.8 mm (proportions 0,7351) ou 2.9 mm (0,7326), images MPCFill aux proportions d'une carte 2.8 mm par sécurité (badge « Crop 2.8mm ? », signalées dans l'alerte), Scryfall / Card Conjurer / scans / images déjà découpées aucun ; format inconnu non recadré et signalé. Plus besoin de séparer les lots.
+- Valeurs mesurées sur planches réelles (bordure noire entre le trait de coupe et le cadre) : rendus à cadre moderne recadrés à 2.8 mm = 2,46-2,62 mm de bordure, comme les vraies cartes Scryfall (2,45-2,71 mm) ; les rendus 0,7326 se comportent comme les autres à 0,1 mm près (2,85 / 2,95 mesurés → 2.9).
 - SCM patché : option `--crop_map fichier.json` ({nom d'image: [crop_x, crop_y]} en mm, même sens que `--crop`), synchronisée vers les installations existantes.
 - **« Add all to Project (N) »** dans Card Fetcher : copie d'un coup toutes les images téléchargées (rectos, versos double face, dos) vers le Project.
 
+### Corrections
+- Sélecteur de cartes : Échap ferme l'aperçu en grand de l'image au lieu de fermer tout le sélecteur (et les flèches / chiffres n'agissent plus sur la liste derrière l'aperçu).
+
 ### Changements
-- Badge du gabarit MakePlayingCards : « MPC · Crop 3/3.3 ». Ancien préréglage renommé « MPCFill 2.8mm ».
+- Ancien préréglage renommé « MPCFill 2.8mm ».
 
 ## 3.0.12-mu.2 — 09/12/2026
 

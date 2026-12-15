@@ -3692,6 +3692,11 @@ export default function App() {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) {
         return;
       }
+      // An enlarged image (lightbox) is open on top of the picker: its own keys (Escape, arrows)
+      // apply to it only; Escape must close the preview, not the card selector.
+      if (enlargedImage) {
+        return;
+      }
 
       // Left Arrow or A: Prev card
       if ((e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') && artQueueIndex > 0) {
@@ -3734,7 +3739,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isArtPickerOpen, artQueue, artQueueIndex, artResults, sortedArtResults, autoAdvanceArt, autoPairDfc]);
+  }, [isArtPickerOpen, artQueue, artQueueIndex, artResults, sortedArtResults, autoAdvanceArt, autoPairDfc, enlargedImage]);
 
   const handleStartCardByCardDecklist = async () => {
     let rawInput = (pluginState.decklist || '').trim();
@@ -4795,6 +4800,7 @@ export default function App() {
         if (!p) { flagged.push({ identity: it.identity, label: name, reason: 'Unreadable image size' }); continue; }
         const reasons: string[] = [];
         if (p.category === 'unknown') reasons.push(perImage ? `unusual size ${p.width}x${p.height}: will not be cropped, check it` : `unusual size ${p.width}x${p.height}, check it`);
+        if (perImage && p.category === 'mpc_cardsize') reasons.push(`card-size MPCFill image (${p.width}x${p.height}): cropped 2.8mm as a safety net, check its border`);
         if (!perImage && p.needsCrop && !cropOn) reasons.push('has bleed but no crop is set');
         if (!perImage && !p.needsCrop && p.category !== 'unknown' && cropOn) reasons.push('no bleed: the crop will cut into the card');
         if (p.needsExtendCorners && !extOn) reasons.push('rounded corners but extend corners is off');
@@ -6269,7 +6275,7 @@ export default function App() {
                           const norm0 = (v: any) => (v === PER_IMAGE_CROP ? v : normalizeDimension(v ?? '', dimensionUnitPref));
                           const norm = (v: any) => normalizeDimension(v ?? '', dimensionUnitPref);
                           const sources = [
-                            { id: 'mpcfill-per-image', label: 'MPCFill (per image)', crop: PER_IMAGE_CROP, ext: '', title: 'Each image gets the crop of its template (see the badges): 1200 dpi renders 2.8mm, MakePlayingCards 822x1122 3.0mm wide / 3.3mm high, card-size images (Scryfall, already cut) none. Unknown sizes are not cropped. No Extend Corners.' },
+                            { id: 'mpcfill-per-image', label: 'MPCFill (per image)', crop: PER_IMAGE_CROP, ext: '', title: 'Each image gets the crop shown on its badge: MPCFill renders 2.8mm or 2.9mm depending on their canvas, card-size MPCFill images 2.8mm (flagged), Scryfall / scans / already cut images none. Unknown sizes are not cropped. No Extend Corners.' },
                             { id: 'mpcfill', label: 'MPCFill 2.8mm', crop: '2.8mm', ext: '', title: 'MPCFill images (1200 dpi renders, ~3 mm bleed): Crop Fronts 2.8mm for the whole batch, no Extend Corners.' },
                             { id: 'scryfall', label: 'Scryfall', crop: '', ext: '3.5mm', title: 'Scryfall images (rounded corners, no bleed): Extend Corners Fronts 3.5mm, no crop.' },
                             { id: 'none', label: 'Already cut', crop: '', ext: '', title: 'Card-size images with square corners (scans, upscales): no crop, no Extend Corners.' },
@@ -13042,7 +13048,7 @@ const _AssetItem: React.FC<AssetItemProps> = ({
                   "absolute bottom-2 right-2 z-20 px-1.5 py-0.5 rounded-md text-[9px] font-bold shadow-md border backdrop-blur-md",
                   profile.category === 'unknown'
                     ? "bg-red-600/90 text-white border-red-400/60"
-                    : profile.category === 'mpc_template' || profile.category === 'no_bleed'
+                    : profile.category === 'mpc_cardsize' || profile.category === 'no_bleed'
                       ? "bg-amber-500/90 text-black border-amber-300/60"
                       : "bg-black/70 text-white/85 border-white/15"
                 )}
