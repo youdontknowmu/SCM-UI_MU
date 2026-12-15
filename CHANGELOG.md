@@ -10,6 +10,8 @@ Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 - SCM patché : option `--crop_map fichier.json` ({nom d'image: [crop_x, crop_y]} en mm, même sens que `--crop`), synchronisée vers les installations existantes.
 - **« Add all to Project (N) »** dans Card Fetcher : copie d'un coup toutes les images téléchargées (rectos, versos double face, dos) vers le Project.
 
+- **Alertes en français** : langue détectée depuis le système (français si le système est en français, anglais sinon), modifiable dans Settings → Language. Seuls les alertes et messages d'avertissement sont traduits (avant génération, carte double face, vérification d'offset) ; les termes SCM (crop, bleed, Extend corners, Show cut outlines…) restent en anglais, comme dans la documentation.
+
 ### Corrections
 - Sélecteur de cartes : Échap ferme l'aperçu en grand de l'image au lieu de fermer tout le sélecteur (et les flèches / chiffres n'agissent plus sur la liste derrière l'aperçu).
 

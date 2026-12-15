@@ -56,6 +56,7 @@ import {
   Star,
   FileSearch
 } from 'lucide-react';
+import { detectUiLang, translate, type UiLang } from './i18n';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
 import { Theme, setTheme, getTheme } from './lib/theme';
@@ -2652,6 +2653,9 @@ export default function App() {
     activeWorkers?: Record<string | number, { cardName: string; status: 'upscaling' | 'completed' }>;
   } | null>(null);
   const [importConflictData, setImportConflictData] = useState<{ items: string[], destination: 'project' | 'library', source: 'library' | 'project' | 'plugins', collisions: string[], backResolution?: 'check' | 'keep' | 'replace' } | null>(null);
+  const [uiLang, setUiLang] = useState<UiLang>(() => detectUiLang());
+  useEffect(() => { try { localStorage.setItem('scm_ui_lang', uiLang); } catch {} }, [uiLang]);
+  const tr = (key: string, vars?: Record<string, string | number>) => translate(uiLang, key, vars);
   const [generateWarning, setGenerateWarning] = useState<{ items: { identity: string; label: string; reason: string }[]; dominant: string; soft?: boolean } | null>(null);
   const [dfcPairDialog, setDfcPairDialog] = useState<{
     front: { name: string; type: string };
@@ -4799,19 +4803,19 @@ export default function App() {
       for (const it of items) {
         const p = it.profile;
         const name = it.identity.slice(it.identity.indexOf(':') + 1);
-        if (!p) { flagged.push({ identity: it.identity, label: name, reason: 'Unreadable image size' }); continue; }
+        if (!p) { flagged.push({ identity: it.identity, label: name, reason: tr('warn.unreadable') }); continue; }
         const reasons: string[] = [];
-        if (p.category === 'unknown') reasons.push(perImage ? `unusual size ${p.width}x${p.height}: will not be cropped, check it` : `unusual size ${p.width}x${p.height}, check it`);
+        if (p.category === 'unknown') reasons.push(tr(perImage ? 'warn.unknownPerImage' : 'warn.unknown', { w: p.width, h: p.height }));
         if (perImage && p.category === 'mpc_cardsize') {
           softOnly.push({ identity: it.identity, label: name, reason: `${p.width}x${p.height} px` });
           continue;
         }
-        if (!perImage && p.needsCrop && !cropOn) reasons.push('has bleed but no crop is set');
-        if (!perImage && !p.needsCrop && p.category !== 'unknown' && cropOn) reasons.push('no bleed: the crop will cut into the card');
-        if (p.needsExtendCorners && !extOn) reasons.push('rounded corners but extend corners is off');
+        if (!perImage && p.needsCrop && !cropOn) reasons.push(tr('warn.bleedNoCrop'));
+        if (!perImage && !p.needsCrop && p.category !== 'unknown' && cropOn) reasons.push(tr('warn.cropCutsCard'));
+        if (p.needsExtendCorners && !extOn) reasons.push(tr('warn.cornersOff'));
         // Per-image crop handles mixed MPCFill templates; only the global extend corners can still clash
-        if (!perImage && !reasons.length && dominant && p.suggest !== dominant) reasons.push(`differs from the rest of the batch (${dominant})`);
-        if (reasons.length) flagged.push({ identity: it.identity, label: name, reason: `${p.label}: ${reasons.join('; ')} — suggested ${p.suggest}` });
+        if (!perImage && !reasons.length && dominant && p.suggest !== dominant) reasons.push(tr('warn.differs', { d: dominant }));
+        if (reasons.length) flagged.push({ identity: it.identity, label: name, reason: `${p.label}: ${reasons.join('; ')} — ${tr('warn.suggested')} ${p.suggest}` });
       }
       if (flagged.length > 0) {
         setGenerateWarning({ items: flagged, dominant: dominant || '' });
@@ -6610,7 +6614,7 @@ export default function App() {
                           </div>
 
                           {/* Check an existing PDF (e.g. sent by a friend): detect its offset, apply yours */}
-                          <OffsetChecker calibration={calibration} pythonPath={pythonPath} addLog={addLog} />
+                          <OffsetChecker calibration={calibration} pythonPath={pythonPath} addLog={addLog} lang={uiLang} />
                         </div>
                       )}
                     </div>
@@ -8702,9 +8706,7 @@ export default function App() {
               <div className="p-6 space-y-4">
                 <div className="flex items-start gap-3">
                   <Info size={20} className="text-primary-400 shrink-0 mt-0.5" />
-                  <p className="text-sm text-white/80 leading-relaxed">
-                    For these cards, the default 2.8mm crop is applied without having been measured. Please check your PDF after generating it, or generate it again with <b>Show cut outlines</b> to make sure it matches the expected result.
-                  </p>
+                  <p className="text-sm text-white/80 leading-relaxed" dangerouslySetInnerHTML={{ __html: tr('warn.soft') }} />
                 </div>
                 <div className="max-h-[30vh] overflow-y-auto space-y-1 pl-8">
                   {generateWarning.items.map(it => (
@@ -8718,14 +8720,14 @@ export default function App() {
                     onClick={() => setGenerateWarning(null)}
                     className="px-4 py-2 text-white/40 hover:text-white transition-colors text-sm"
                   >
-                    Cancel
+                    {tr('common.cancel')}
                   </button>
                   <button
                     onClick={async () => { setGenerateWarning(null); await runGeneratePDF(); }}
                     className="px-6 py-3 bg-primary-600 hover:bg-primary-500 text-white rounded-xl font-bold transition-all text-sm shadow-lg shadow-primary-600/20"
                     autoFocus
                   >
-                    Continue
+                    {tr('common.continue')}
                   </button>
                 </div>
               </div>
@@ -8748,10 +8750,10 @@ export default function App() {
                     <AlertTriangle size={24} className="text-amber-400" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold text-white">Some images may not suit these settings</h2>
+                    <h2 className="text-lg font-bold text-white">{tr('warn.title')}</h2>
                     <p className="text-amber-400 text-sm">
-                      {generateWarning.items.length} image{generateWarning.items.length > 1 ? 's' : ''} flagged
-                      {generateWarning.dominant ? ` · most of the batch wants: ${generateWarning.dominant}` : ''}
+                      {tr('warn.flagged', { n: generateWarning.items.length })}
+                      {generateWarning.dominant ? tr('warn.dominant', { d: generateWarning.dominant }) : ''}
                     </p>
                   </div>
                 </div>
@@ -8766,7 +8768,7 @@ export default function App() {
                   ))}
                 </div>
                 <p className="text-[11px] text-white/40 leading-relaxed">
-                  Crop and extend corners apply to the whole batch. Remove the flagged images (and print them in a separate PDF with their own settings), or generate anyway.
+                  {tr('warn.help')}
                 </p>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <button
@@ -8777,21 +8779,21 @@ export default function App() {
                       setGenerateWarning(null);
                     }}
                     className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-white rounded-xl font-bold transition-all text-sm"
-                    title="Select the flagged cards in the Project tab so you can move or remove them"
+                    title={tr('warn.selectTitle')}
                   >
-                    Select flagged cards
+                    {tr('warn.select')}
                   </button>
                   <button
                     onClick={async () => { setGenerateWarning(null); await runGeneratePDF(); }}
                     className="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-black rounded-xl font-bold transition-all text-sm"
                   >
-                    Generate anyway
+                    {tr('warn.generateAnyway')}
                   </button>
                   <button
                     onClick={() => setGenerateWarning(null)}
                     className="sm:w-28 py-3 text-white/40 hover:text-white transition-colors text-sm"
                   >
-                    Cancel
+                    {tr('common.cancel')}
                   </button>
                 </div>
               </div>
@@ -8805,8 +8807,8 @@ export default function App() {
             `/api/thumbnail?src=${encodeURIComponent(`${basePath}/${c.type}/${c.name}`)}&v=${cacheBusts[c.name] || 0}`;
           const canSwap = dfcPairDialog.back.type === 'front';
           const faces = [
-            { label: 'Front (recto)', card: dfcPairDialog.front },
-            { label: 'Back (verso)', card: dfcPairDialog.back },
+            { label: tr('dfc.front'), card: dfcPairDialog.front },
+            { label: tr('dfc.back'), card: dfcPairDialog.back },
           ];
           const confirmPair = async () => {
             const { front, back, view } = dfcPairDialog;
@@ -8826,7 +8828,7 @@ export default function App() {
               await fetchStatus();
             } catch (err: any) {
               addLog(`[Error] Double-sided pairing failed: ${err.message || err}`);
-              alert(`Double-sided pairing failed: ${err.message || err}`);
+              alert(tr('dfc.failed', { e: err.message || String(err) }));
             } finally {
               setDfcPairBusy(false);
             }
@@ -8846,8 +8848,8 @@ export default function App() {
                       <Layers size={24} className="text-primary-500" />
                     </div>
                     <div>
-                      <h2 className="text-lg font-bold text-white">Make Double-Sided Card</h2>
-                      <p className="text-primary-500 text-sm">The back image will be saved as the reverse face of the front.</p>
+                      <h2 className="text-lg font-bold text-white">{tr('dfc.title')}</h2>
+                      <p className="text-primary-500 text-sm">{tr('dfc.subtitle')}</p>
                     </div>
                   </div>
                 </div>
@@ -8861,7 +8863,7 @@ export default function App() {
                             onClick={() => canSwap && setDfcPairDialog(d => d ? { ...d, front: d.back, back: d.front } : d)}
                             disabled={!canSwap || dfcPairBusy}
                             className={cn("p-2 rounded-full border border-white/10 text-white/70 transition-all", canSwap ? "hover:bg-white/10 hover:text-white cursor-pointer" : "opacity-30 cursor-not-allowed")}
-                            title={canSwap ? "Swap front and back" : "Only a card from the Fronts section can be the front"}
+                            title={canSwap ? tr('dfc.swap') : tr('dfc.swapDisabled')}
                           >
                             <RefreshCw size={16} />
                           </button>
@@ -8878,7 +8880,7 @@ export default function App() {
                   </div>
 
                   <p className="text-[11px] text-white/40 leading-relaxed">
-                    The back is moved to the double-sided folder and renamed after the front. The front file keeps its name. If this front already had a reverse face, the old one is moved to the trash.
+                    {tr('dfc.help')}
                   </p>
 
                   <div className="flex flex-col gap-3">
@@ -8888,14 +8890,14 @@ export default function App() {
                       className="w-full flex items-center justify-center gap-2 py-3 bg-primary-500 hover:bg-primary-400 disabled:opacity-60 text-white rounded-xl font-bold transition-all"
                     >
                       {dfcPairBusy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                      Confirm
+                      {tr('common.confirm')}
                     </button>
                     <button
                       onClick={() => setDfcPairDialog(null)}
                       disabled={dfcPairBusy}
                       className="w-full flex items-center justify-center gap-2 py-2 text-white/40 hover:text-white transition-colors text-sm"
                     >
-                      Cancel
+                      {tr('common.cancel')}
                     </button>
                   </div>
                 </div>
@@ -9326,6 +9328,24 @@ export default function App() {
                       >
                         Light Mode
                       </button>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-white/5 border border-white/5 rounded-2xl space-y-4">
+                    <span className="text-sm font-medium text-white block">{tr('settings.language')}</span>
+                    <div className="flex bg-black/40 rounded-lg p-1.5 gap-1.5 focus-within:ring-2 ring-primary-500/50">
+                      {(['en', 'fr'] as const).map(l => (
+                        <button
+                          key={l}
+                          onClick={() => setUiLang(l)}
+                          className={cn(
+                            "flex-1 text-xs font-semibold py-2 rounded-md transition-all outline-none",
+                            uiLang === l ? "bg-primary-600 text-white shadow-md shadow-primary-600/30" : "text-white/40 hover:text-white hover:bg-white/5"
+                          )}
+                        >
+                          {l === 'en' ? 'English' : 'Français'}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -13205,11 +13225,13 @@ const AssetItem = React.memo<AssetItemProps>(_AssetItem, (prev, next) => {
 // Offset checker: import a PDF, detect the recto/verso offset already applied to its back
 // pages (registration marks of page 2 vs page 1), compare with the saved one, apply yours.
 // ---------------------------------------------------------------------------
-function OffsetChecker({ calibration, pythonPath, addLog }: {
+function OffsetChecker({ calibration, pythonPath, addLog, lang = 'en' }: {
   calibration: { x: any; y: any; angle: any };
   pythonPath?: string;
   addLog: (msg: string) => void;
+  lang?: UiLang;
 }) {
+  const tr = (key: string, vars?: Record<string, string | number>) => translate(lang, key, vars);
   const [busy, setBusy] = useState<'detect' | 'apply' | null>(null);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState<string>('');
@@ -13318,12 +13340,12 @@ function OffsetChecker({ calibration, pythonPath, addLog }: {
                       <td className="px-3 py-2 text-center">{fmt(p.fit.angle, 2)}°</td>
                       <td className="px-3 py-2 text-center">{p.fit.marks_used}</td>
                     </>) : (
-                      <td colSpan={4} className="px-3 py-2 text-center font-sans text-amber-300">Registration marks not found (front {p.front_marks}, back {p.back_marks})</td>
+                      <td colSpan={4} className="px-3 py-2 text-center font-sans text-amber-300">{tr('offset.marksNotFound', { f: p.front_marks, b: p.back_marks })}</td>
                     )}
                   </tr>
                 ))}
                 {(!result.pairs || result.pairs.length === 0) && (
-                  <tr><td colSpan={5} className="px-3 py-2 text-center text-amber-300">Single-page PDF: no back page to check.</td></tr>
+                  <tr><td colSpan={5} className="px-3 py-2 text-center text-amber-300">{tr('offset.singlePage')}</td></tr>
                 )}
               </tbody>
             </table>
@@ -13338,9 +13360,9 @@ function OffsetChecker({ calibration, pythonPath, addLog }: {
             )}>
               {status === 'mine' ? <CheckCircle size={14} className="shrink-0 mt-0.5" /> : <AlertTriangle size={14} className="shrink-0 mt-0.5" />}
               <span>
-                {status === 'mine' && 'This PDF already has your offset (±1 px, ±0.05°): print it as is.'}
-                {status === 'none' && 'No offset applied: apply yours before printing recto/verso.'}
-                {status === 'other' && `A different offset was applied (x ${fmt(avg!.x)}, y ${fmt(avg!.y)}, ${fmt(avg!.angle, 2)}°). Applying the correction x ${correction!.x}, y ${correction!.y}, ${correction!.angle}° brings it to yours.`}
+                {status === 'mine' && tr('offset.mine')}
+                {status === 'none' && tr('offset.none')}
+                {status === 'other' && tr('offset.other', { x: fmt(avg!.x), y: fmt(avg!.y), a: fmt(avg!.angle, 2), cx: correction!.x, cy: correction!.y, ca: correction!.angle })}
               </span>
             </div>
           )}
@@ -13364,7 +13386,7 @@ function OffsetChecker({ calibration, pythonPath, addLog }: {
           )}
           {status && status !== 'mine' && (
             <p className="text-[10px] text-white/35 leading-relaxed">
-              Front pages are kept exactly as they are. Back pages are shifted and rotated with SCM's own method, at their original resolution (one JPEG re-encode at quality 100). Check the result again before printing: it should then read as your offset.
+              {tr('offset.note')}
             </p>
           )}
         </div>
