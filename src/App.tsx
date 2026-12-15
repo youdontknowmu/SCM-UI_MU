@@ -2652,7 +2652,7 @@ export default function App() {
     activeWorkers?: Record<string | number, { cardName: string; status: 'upscaling' | 'completed' }>;
   } | null>(null);
   const [importConflictData, setImportConflictData] = useState<{ items: string[], destination: 'project' | 'library', source: 'library' | 'project' | 'plugins', collisions: string[], backResolution?: 'check' | 'keep' | 'replace' } | null>(null);
-  const [generateWarning, setGenerateWarning] = useState<{ items: { identity: string; label: string; reason: string }[]; dominant: string } | null>(null);
+  const [generateWarning, setGenerateWarning] = useState<{ items: { identity: string; label: string; reason: string }[]; dominant: string; soft?: boolean } | null>(null);
   const [dfcPairDialog, setDfcPairDialog] = useState<{
     front: { name: string; type: string };
     back: { name: string; type: string };
@@ -4794,13 +4794,18 @@ export default function App() {
       const dominant = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
 
       const flagged: { identity: string; label: string; reason: string }[] = [];
+      // Card-size MPCFill images cropped with the 2.8 default: worth a notice, not an alarm
+      const softOnly: { identity: string; label: string; reason: string }[] = [];
       for (const it of items) {
         const p = it.profile;
         const name = it.identity.slice(it.identity.indexOf(':') + 1);
         if (!p) { flagged.push({ identity: it.identity, label: name, reason: 'Unreadable image size' }); continue; }
         const reasons: string[] = [];
         if (p.category === 'unknown') reasons.push(perImage ? `unusual size ${p.width}x${p.height}: will not be cropped, check it` : `unusual size ${p.width}x${p.height}, check it`);
-        if (perImage && p.category === 'mpc_cardsize') reasons.push(`card-size MPCFill image (${p.width}x${p.height}): cropped 2.8mm as a safety net, check its border`);
+        if (perImage && p.category === 'mpc_cardsize') {
+          softOnly.push({ identity: it.identity, label: name, reason: `${p.width}x${p.height} px` });
+          continue;
+        }
         if (!perImage && p.needsCrop && !cropOn) reasons.push('has bleed but no crop is set');
         if (!perImage && !p.needsCrop && p.category !== 'unknown' && cropOn) reasons.push('no bleed: the crop will cut into the card');
         if (p.needsExtendCorners && !extOn) reasons.push('rounded corners but extend corners is off');
@@ -4810,6 +4815,10 @@ export default function App() {
       }
       if (flagged.length > 0) {
         setGenerateWarning({ items: flagged, dominant: dominant || '' });
+        return;
+      }
+      if (softOnly.length > 0) {
+        setGenerateWarning({ items: softOnly, dominant: '', soft: true });
         return;
       }
     } catch (e: any) {
@@ -8682,7 +8691,49 @@ export default function App() {
           </div>
         )}
 
-        {generateWarning && (
+        {generateWarning?.soft && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/70 backdrop-blur-sm" onClick={() => setGenerateWarning(null)}>
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#0f0f13] rounded-2xl w-full max-w-lg border border-white/10 shadow-2xl overflow-hidden"
+            >
+              <div className="p-6 space-y-4">
+                <div className="flex items-start gap-3">
+                  <Info size={20} className="text-primary-400 shrink-0 mt-0.5" />
+                  <p className="text-sm text-white/80 leading-relaxed">
+                    For these cards, the default 2.8mm crop is applied without having been measured. Please check your PDF after generating it, or generate it again with <b>Show cut outlines</b> to make sure it matches the expected result.
+                  </p>
+                </div>
+                <div className="max-h-[30vh] overflow-y-auto space-y-1 pl-8">
+                  {generateWarning.items.map(it => (
+                    <div key={it.identity} className="text-xs text-white/60 truncate" title={it.label}>
+                      {it.label} <span className="text-white/30">({it.reason})</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    onClick={() => setGenerateWarning(null)}
+                    className="px-4 py-2 text-white/40 hover:text-white transition-colors text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={async () => { setGenerateWarning(null); await runGeneratePDF(); }}
+                    className="px-6 py-3 bg-primary-600 hover:bg-primary-500 text-white rounded-xl font-bold transition-all text-sm shadow-lg shadow-primary-600/20"
+                    autoFocus
+                  >
+                    Continue
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {generateWarning && !generateWarning.soft && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md" onClick={() => setGenerateWarning(null)}>
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
