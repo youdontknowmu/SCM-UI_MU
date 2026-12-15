@@ -283,7 +283,11 @@ export const getDimensionUnit = (val: string | number | undefined | null, fallba
   return (fallback as 'mm' | 'in' | '');
 };
 
+// Crop Fronts value meaning "per image": SCM-UI_MU builds a --crop_map from each image's profile.
+export const PER_IMAGE_CROP = 'per-image';
+
 export const convertDimensionUnit = (currentStr: string, targetUnit: 'mm' | 'in'): string => {
+  if (currentStr === PER_IMAGE_CROP) return PER_IMAGE_CROP;
   const norm = normalizeDimension(currentStr, targetUnit);
   if (!norm || norm === '0') return '';
 
@@ -4773,7 +4777,8 @@ export default function App() {
       const res = await fetch('/api/cards/profiles');
       const data = await res.json();
       const items: { identity: string; profile: any }[] = Array.isArray(data?.items) ? data.items : [];
-      const cropVal = normalizeDimension(cmdOptions.crop, dimensionUnitPref);
+      const perImage = cmdOptions.crop === PER_IMAGE_CROP;
+      const cropVal = perImage ? '' : normalizeDimension(cmdOptions.crop, dimensionUnitPref);
       const cropOn = !!cropVal && cropVal !== '0';
       const extVal = normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref);
       const extOn = !!extVal && extVal !== '0';
@@ -4789,11 +4794,12 @@ export default function App() {
         const name = it.identity.slice(it.identity.indexOf(':') + 1);
         if (!p) { flagged.push({ identity: it.identity, label: name, reason: 'Unreadable image size' }); continue; }
         const reasons: string[] = [];
-        if (p.category === 'unknown') reasons.push(`unusual size ${p.width}x${p.height}, check it`);
-        if (p.needsCrop && !cropOn) reasons.push('has bleed but no crop is set');
-        if (!p.needsCrop && p.category !== 'unknown' && cropOn) reasons.push('no bleed: the crop will cut into the card');
+        if (p.category === 'unknown') reasons.push(perImage ? `unusual size ${p.width}x${p.height}: will not be cropped, check it` : `unusual size ${p.width}x${p.height}, check it`);
+        if (!perImage && p.needsCrop && !cropOn) reasons.push('has bleed but no crop is set');
+        if (!perImage && !p.needsCrop && p.category !== 'unknown' && cropOn) reasons.push('no bleed: the crop will cut into the card');
         if (p.needsExtendCorners && !extOn) reasons.push('rounded corners but extend corners is off');
-        if (!reasons.length && dominant && p.suggest !== dominant) reasons.push(`differs from the rest of the batch (${dominant})`);
+        // Per-image crop handles mixed MPCFill templates; only the global extend corners can still clash
+        if (!perImage && !reasons.length && dominant && p.suggest !== dominant) reasons.push(`differs from the rest of the batch (${dominant})`);
         if (reasons.length) flagged.push({ identity: it.identity, label: name, reason: `${p.label}: ${reasons.join('; ')} — suggested ${p.suggest}` });
       }
       if (flagged.length > 0) {
@@ -4851,7 +4857,9 @@ export default function App() {
     const extendEdgesVal = normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref);
     const extendEdgesBacksVal = normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref);
 
-    if (cropVal && cropVal !== '0') { args.push('--crop', cropVal); }
+    const perImageCrop = cmdOptions.crop === PER_IMAGE_CROP;
+    if (perImageCrop) { args.push('--crop_map', '__PER_IMAGE_CROP_MAP__'); }
+    else if (cropVal && cropVal !== '0') { args.push('--crop', cropVal); }
     if (cropBacksVal && cropBacksVal !== '0') { args.push('--crop_backs', cropBacksVal); }
     if (extendBleedVal && extendBleedVal !== '0') { args.push('--extend_bleed', extendBleedVal); }
     if (extendBleedBacksVal && extendBleedBacksVal !== '0') { args.push('--extend_bleed_backs', extendBleedBacksVal); }
@@ -4865,7 +4873,7 @@ export default function App() {
     // Sync normalized dimensions back to UI state if any were normalized
     setCmdOptions(prev => ({
       ...prev,
-      crop: cropVal,
+      crop: perImageCrop ? PER_IMAGE_CROP : cropVal,
       crop_backs: cropBacksVal,
       extend_bleed: extendBleedVal,
       extend_bleed_backs: extendBleedBacksVal,
@@ -4877,7 +4885,7 @@ export default function App() {
 
     const result = await runCommand('create_pdf.py', args, {
       startMessage: 'Generating PDF...',
-      crop: cropVal,
+      crop: perImageCrop ? undefined : cropVal,
       calibration: { x: calibration.x, y: calibration.y, angle: calibration.angle }
     });
     if (result?.success && result?.output && result.output.some((line: string) => line.includes('PDF generated successfully') || line.includes('PDF successfully moved') || line.includes('Generated PDF') || line.includes('Generated images') || line.includes('Output images generated successfully'))) {
@@ -6258,13 +6266,15 @@ export default function App() {
                         {/* Image source presets: front-side crop / extend corners in one click */}
                         {(() => {
                           const toUnit = (v: string) => (v ? convertDimensionUnit(v, dimensionUnitPref) : '');
+                          const norm0 = (v: any) => (v === PER_IMAGE_CROP ? v : normalizeDimension(v ?? '', dimensionUnitPref));
                           const norm = (v: any) => normalizeDimension(v ?? '', dimensionUnitPref);
                           const sources = [
-                            { id: 'mpcfill', label: 'MPCFill', crop: '2.8mm', ext: '', title: 'MPCFill images (1200 dpi renders, ~3 mm bleed): Crop Fronts 2.8mm, no Extend Corners. Use 3mm for the 822x1122 MakePlayingCards template.' },
+                            { id: 'mpcfill-per-image', label: 'MPCFill (per image)', crop: PER_IMAGE_CROP, ext: '', title: 'Each image gets the crop of its template (see the badges): 1200 dpi renders 2.8mm, MakePlayingCards 822x1122 3.0mm wide / 3.3mm high, card-size images (Scryfall, already cut) none. Unknown sizes are not cropped. No Extend Corners.' },
+                            { id: 'mpcfill', label: 'MPCFill 2.8mm', crop: '2.8mm', ext: '', title: 'MPCFill images (1200 dpi renders, ~3 mm bleed): Crop Fronts 2.8mm for the whole batch, no Extend Corners.' },
                             { id: 'scryfall', label: 'Scryfall', crop: '', ext: '3.5mm', title: 'Scryfall images (rounded corners, no bleed): Extend Corners Fronts 3.5mm, no crop.' },
                             { id: 'none', label: 'Already cut', crop: '', ext: '', title: 'Card-size images with square corners (scans, upscales): no crop, no Extend Corners.' },
                           ];
-                          const active = sources.find(src => norm(cmdOptions.crop) === norm(toUnit(src.crop)) && norm(cmdOptions.extend_corners) === norm(toUnit(src.ext)));
+                          const active = sources.find(src => norm0(cmdOptions.crop) === norm0(toUnit(src.crop)) && norm(cmdOptions.extend_corners) === norm(toUnit(src.ext)));
                           return (
                             <div className="flex items-center gap-2 flex-wrap mb-3 px-1">
                               <span className="text-[10px] font-bold uppercase tracking-wider text-white/50">Image source</span>
@@ -6301,12 +6311,26 @@ export default function App() {
                                 <div className="bg-white/[0.02] border border-white/10 rounded-xl p-3.5 space-y-3">
                                   <label className="text-[11px] font-bold uppercase tracking-wider text-primary-400 block">Crop</label>
                                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <DimensionField
-                                      label="Crop Fronts"
-                                      value={cmdOptions.crop}
-                                      onChange={(val) => setCmdOptions(p => ({ ...p, crop: val }))}
-                                      unit={dimensionUnitPref}
-                                    />
+                                    {cmdOptions.crop === PER_IMAGE_CROP ? (
+                                      <div className="space-y-1">
+                                        <label className="text-[10px] font-bold uppercase tracking-wider text-white/60 block">Crop Fronts</label>
+                                        <button
+                                          type="button"
+                                          onClick={() => setCmdOptions(p => ({ ...p, crop: '' }))}
+                                          title="Crop chosen per image from its template (see the badges). Click to go back to a single crop value."
+                                          className="w-full text-left px-3 py-2 rounded-lg bg-primary-500/10 border border-primary-500/30 text-xs text-primary-300 font-bold hover:bg-primary-500/20 transition-colors"
+                                        >
+                                          Per image (badges)
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <DimensionField
+                                        label="Crop Fronts"
+                                        value={cmdOptions.crop}
+                                        onChange={(val) => setCmdOptions(p => ({ ...p, crop: val }))}
+                                        unit={dimensionUnitPref}
+                                      />
+                                    )}
                                     <DimensionField
                                       label="Crop Backs"
                                       value={cmdOptions.crop_backs}
@@ -6608,7 +6632,7 @@ export default function App() {
                               --quality {cmdOptions.quality} <br />
                               {cmdOptions.load_offset && "--load_offset"} <br />
                               {cmdOptions.show_outline && "--show_outline"} <br />
-                              {normalizeDimension(cmdOptions.crop, dimensionUnitPref) && `--crop ${normalizeDimension(cmdOptions.crop, dimensionUnitPref)}`} <br />
+                              {cmdOptions.crop === PER_IMAGE_CROP ? '--crop_map game/output/crop_map.json' : normalizeDimension(cmdOptions.crop, dimensionUnitPref) && `--crop ${normalizeDimension(cmdOptions.crop, dimensionUnitPref)}`} <br />
                               {normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref) && `--crop_backs ${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref)}`} <br />
                               {normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref) && `--extend_bleed ${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref)}`} <br />
                               {normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref) && `--extend_bleed_backs ${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref)}`} <br />
@@ -6627,7 +6651,7 @@ export default function App() {
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    const rawCmd = `python create_pdf.py ${cmdOptions.specialty && cmdOptions.specialty !== 'none' ? `--specialty ${cmdOptions.specialty}` : `--card_size ${cmdOptions.card_size} --paper_size ${cmdOptions.paper_size} --registration ${cmdOptions.registration}`} --fit ${cmdOptions.fit} --ppi ${cmdOptions.ppi} --quality ${cmdOptions.quality}${cmdOptions.load_offset ? ' --load_offset' : ''}${cmdOptions.show_outline ? ' --show_outline' : ''}${cmdOptions.borderless ? ' --borderless' : ''}${cmdOptions.only_fronts ? ' --only_fronts' : ''}${cmdOptions.output_images ? ' --output_images' : ''}${cmdOptions.registration_orientation && cmdOptions.registration_orientation !== 'default' ? ` --registration_orientation ${cmdOptions.registration_orientation}` : ''}${normalizeDimension(cmdOptions.crop, dimensionUnitPref) ? ` --crop ${normalizeDimension(cmdOptions.crop, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref) ? ` --crop_backs ${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref) ? ` --extend_bleed ${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref) ? ` --extend_bleed_backs ${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) && normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) !== '0' ? ` --extend_corners ${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref) ? ` --extend_corners_backs ${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref) ? ` --extend_edges ${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref) ? ` --extend_edges_backs ${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref)}` : ''}${cmdOptions.label ? ` --label "${cmdOptions.label}"` : ''}${cmdOptions.skip ? ` --skip ${cmdOptions.skip}` : ''}`;
+                                    const rawCmd = `python create_pdf.py ${cmdOptions.specialty && cmdOptions.specialty !== 'none' ? `--specialty ${cmdOptions.specialty}` : `--card_size ${cmdOptions.card_size} --paper_size ${cmdOptions.paper_size} --registration ${cmdOptions.registration}`} --fit ${cmdOptions.fit} --ppi ${cmdOptions.ppi} --quality ${cmdOptions.quality}${cmdOptions.load_offset ? ' --load_offset' : ''}${cmdOptions.show_outline ? ' --show_outline' : ''}${cmdOptions.borderless ? ' --borderless' : ''}${cmdOptions.only_fronts ? ' --only_fronts' : ''}${cmdOptions.output_images ? ' --output_images' : ''}${cmdOptions.registration_orientation && cmdOptions.registration_orientation !== 'default' ? ` --registration_orientation ${cmdOptions.registration_orientation}` : ''}${cmdOptions.crop === PER_IMAGE_CROP ? ' --crop_map game/output/crop_map.json' : normalizeDimension(cmdOptions.crop, dimensionUnitPref) ? ` --crop ${normalizeDimension(cmdOptions.crop, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref) ? ` --crop_backs ${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref) ? ` --extend_bleed ${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref) ? ` --extend_bleed_backs ${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) && normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) !== '0' ? ` --extend_corners ${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref) ? ` --extend_corners_backs ${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref) ? ` --extend_edges ${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref) ? ` --extend_edges_backs ${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref)}` : ''}${cmdOptions.label ? ` --label "${cmdOptions.label}"` : ''}${cmdOptions.skip ? ` --skip ${cmdOptions.skip}` : ''}`;
                                     navigator.clipboard.writeText(rawCmd);
                                     setCommandCopied(true);
                                     setTimeout(() => setCommandCopied(false), 2000);
@@ -6640,7 +6664,7 @@ export default function App() {
                               </div>
                               <textarea
                                 readOnly
-                                value={`python create_pdf.py ${cmdOptions.specialty && cmdOptions.specialty !== 'none' ? `--specialty ${cmdOptions.specialty}` : `--card_size ${cmdOptions.card_size} --paper_size ${cmdOptions.paper_size} --registration ${cmdOptions.registration}`} --fit ${cmdOptions.fit} --ppi ${cmdOptions.ppi} --quality ${cmdOptions.quality}${cmdOptions.load_offset ? ' --load_offset' : ''}${cmdOptions.show_outline ? ' --show_outline' : ''}${cmdOptions.borderless ? ' --borderless' : ''}${cmdOptions.only_fronts ? ' --only_fronts' : ''}${cmdOptions.output_images ? ' --output_images' : ''}${cmdOptions.registration_orientation && cmdOptions.registration_orientation !== 'default' ? ` --registration_orientation ${cmdOptions.registration_orientation}` : ''}${normalizeDimension(cmdOptions.crop, dimensionUnitPref) ? ` --crop ${normalizeDimension(cmdOptions.crop, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref) ? ` --crop_backs ${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref) ? ` --extend_bleed ${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref) ? ` --extend_bleed_backs ${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) && normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) !== '0' ? ` --extend_corners ${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref) ? ` --extend_corners_backs ${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref) ? ` --extend_edges ${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref) ? ` --extend_edges_backs ${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref)}` : ''}${cmdOptions.label ? ` --label "${cmdOptions.label}"` : ''}${cmdOptions.skip ? ` --skip ${cmdOptions.skip}` : ''}`}
+                                value={`python create_pdf.py ${cmdOptions.specialty && cmdOptions.specialty !== 'none' ? `--specialty ${cmdOptions.specialty}` : `--card_size ${cmdOptions.card_size} --paper_size ${cmdOptions.paper_size} --registration ${cmdOptions.registration}`} --fit ${cmdOptions.fit} --ppi ${cmdOptions.ppi} --quality ${cmdOptions.quality}${cmdOptions.load_offset ? ' --load_offset' : ''}${cmdOptions.show_outline ? ' --show_outline' : ''}${cmdOptions.borderless ? ' --borderless' : ''}${cmdOptions.only_fronts ? ' --only_fronts' : ''}${cmdOptions.output_images ? ' --output_images' : ''}${cmdOptions.registration_orientation && cmdOptions.registration_orientation !== 'default' ? ` --registration_orientation ${cmdOptions.registration_orientation}` : ''}${cmdOptions.crop === PER_IMAGE_CROP ? ' --crop_map game/output/crop_map.json' : normalizeDimension(cmdOptions.crop, dimensionUnitPref) ? ` --crop ${normalizeDimension(cmdOptions.crop, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref) ? ` --crop_backs ${normalizeDimension(cmdOptions.crop_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref) ? ` --extend_bleed ${normalizeDimension(cmdOptions.extend_bleed, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref) ? ` --extend_bleed_backs ${normalizeDimension(cmdOptions.extend_bleed_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) && normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref) !== '0' ? ` --extend_corners ${normalizeDimension(cmdOptions.extend_corners, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref) ? ` --extend_corners_backs ${normalizeDimension(cmdOptions.extend_corners_backs, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref) ? ` --extend_edges ${normalizeDimension(cmdOptions.extend_edges, dimensionUnitPref)}` : ''}${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref) ? ` --extend_edges_backs ${normalizeDimension(cmdOptions.extend_edges_backs, dimensionUnitPref)}` : ''}${cmdOptions.label ? ` --label "${cmdOptions.label}"` : ''}${cmdOptions.skip ? ` --skip ${cmdOptions.skip}` : ''}`}
                                 className="w-full bg-primary-950/10 border border-primary-500/20 rounded-xl px-3 py-2 text-[10px] text-primary-300/80 font-mono resize-none focus:outline-none focus:border-primary-500/50 transition-colors selection:bg-primary-500/30"
                                 rows={4}
                                 onClick={(e) => (e.target as HTMLTextAreaElement).select()}
@@ -6899,6 +6923,27 @@ export default function App() {
                       {/* Right side controls: Action buttons, Refresh, Filters, Slider */}
                       <div className="flex flex-wrap items-center justify-start md:justify-end gap-3 w-full md:w-auto">
                         <div className="flex flex-wrap items-center justify-center gap-2">
+                          {assetViewMode === 'plugins' && (() => {
+                            // Every downloaded card in Card Fetcher -> Project in one click
+                            const all = [
+                              ...(status?.plugins?.fronts || []).map((n: string) => `front:${n}`),
+                              ...(status?.plugins?.double_sided || []).map((n: string) => `double_sided:${n}`),
+                              ...(status?.plugins?.backs || []).map((n: string) => `back:${n}`),
+                            ];
+                            if (!all.length) return null;
+                            return (
+                              <button
+                                onClick={async () => {
+                                  await performMoveOrCopy(all, 'project', 'plugins');
+                                }}
+                                title="Copy every image downloaded here (fronts, double-sided backs and card backs) to the Project. Duplicates in the Project are asked about as usual."
+                                className="flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white border border-primary-500/40 rounded-lg text-xs font-bold transition-all active:scale-95 shadow-lg shadow-primary-600/20"
+                              >
+                                <FolderOpen size={14} />
+                                Add all to Project ({all.length})
+                              </button>
+                            );
+                          })()}
                           {assetViewMode === 'plugins' && selectedAssets.size > 0 && (
                             <>
                               <button

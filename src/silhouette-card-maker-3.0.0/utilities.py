@@ -817,6 +817,9 @@ def draw_card_layout(
             active_extend_corners_thickness = extend_corners_backs_thickness
         else:
             active_crop_x, active_crop_y = crop_percent_x, crop_percent_y
+            # SCM-UI_MU: per-image crop (see generate_pdf crop_map_path)
+            if 'scm_crop' in getattr(card_image, 'info', {}):
+                active_crop_x, active_crop_y = card_image.info['scm_crop']
             active_fit = fit
             active_extend_edges_thickness = extend_edges_thickness
             active_extend_corners_thickness = extend_corners_thickness
@@ -1079,6 +1082,7 @@ def generate_pdf(
     specialty: Optional[str] = None,
     borderless: bool = False,
     registration_orientation_override: Optional[str] = None,
+    crop_map_path: Optional[str] = None,
 ):
     # Sanity checks for the different directories
     f_path = Path(front_dir_path)
@@ -1251,6 +1255,19 @@ def generate_pdf(
 
     # Determine the amount of x and y crop
     crop = parse_crop_string(crop_string, card_width_px, card_height_px)
+
+    # SCM-UI_MU: per-image crop, {file name: [crop_x_mm, crop_y_mm]} (same meaning as --crop "Xmm")
+    per_image_crop: dict = {}
+    if crop_map_path:
+        import json as _json
+        with open(crop_map_path, 'r', encoding='utf-8') as f:
+            raw_map = _json.load(f)
+        for name, value in raw_map.items():
+            cx, cy = (value, value) if isinstance(value, (int, float)) else value
+            px = parse_crop_string(f'{float(cx)}mm', card_width_px, card_height_px)[0] if cx else 0.0
+            py = parse_crop_string(f'{float(cy)}mm', card_width_px, card_height_px)[1] if cy else 0.0
+            per_image_crop[name] = (px, py)
+        print(f'Per-image crop: {len(per_image_crop)} image(s)')
     crop_backs = parse_crop_string(crop_backs_string, card_width_px, card_height_px)
 
     # Parse extend_edges, extend_corners, and extend_bleed parameters
@@ -1377,6 +1394,8 @@ def generate_pdf(
                     front_card_image = ImageOps.exif_transpose(front_card_image)
                 except OSError as e:
                     raise OSError(f'Failed to load front image "{front_card_image_path}": {e}') from e
+                if file in per_image_crop:
+                    front_card_image.info['scm_crop'] = per_image_crop[file]
                 front_card_images.append(front_card_image)
 
                 if only_fronts:
@@ -1394,6 +1413,8 @@ def generate_pdf(
                         ds_card_image = ImageOps.exif_transpose(ds_card_image)
                     except OSError as e:
                         raise OSError(f'Failed to load double-sided image "{ds_card_image_path}": {e}') from e
+                    if file in per_image_crop:
+                        ds_card_image.info['scm_crop'] = per_image_crop[file]
                     back_card_images.append(ds_card_image)
                     continue
 

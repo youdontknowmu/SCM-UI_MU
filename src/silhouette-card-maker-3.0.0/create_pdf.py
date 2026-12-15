@@ -51,6 +51,7 @@ specialty_choices = get_all_specialty_layout_names(layout_config)
 @click.option("--label", help="Apply a custom label to each page.")
 @click.option("--show_outline", default=False, is_flag=True, help="Show a white outline for cutting paths.")
 @click.option("--borderless", default=False, is_flag=True, help="Use tighter inset to fit more cards per page.")
+@click.option("--crop_map", default=None, type=click.Path(exists=True, dir_okay=False), help="SCM-UI_MU: JSON file {image file name: [crop_x, crop_y]} (mm, same meaning as --crop) overriding --crop per front / double-sided image.")
 
 @click.version_option("3.0.0")
 
@@ -82,7 +83,8 @@ def cli(
     load_offset,
     label,
     show_outline,
-    borderless
+    borderless,
+    crop_map,
 ):
     generate_pdf(
         front_dir_path,
@@ -113,6 +115,7 @@ def cli(
         specialty=specialty,
         borderless=borderless,
         registration_orientation_override=registration_orientation,
+        crop_map_path=crop_map,
     )
 
 if __name__ == '__main__':

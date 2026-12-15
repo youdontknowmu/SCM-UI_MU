@@ -831,6 +831,16 @@ except Exception:
             needsUpdate = true;
           }
         }
+        // SCM-UI_MU patches to the bundled SCM (--crop_map, per-image crop) must reach existing installs.
+        try {
+          const targetUtilities = path.join(scmPath, 'utilities.py');
+          if (!needsUpdate && (!fs.existsSync(targetUtilities) || !fs.readFileSync(targetUtilities, 'utf8').includes('crop_map_path'))) {
+            needsUpdate = true;
+            console.log("[System] Bundled SCM has newer patches (per-image crop). Synchronizing scripts...");
+          }
+        } catch (e: any) {
+          needsUpdate = true;
+        }
         if (needsUpdate) {
            console.log("[System] Initializing / Upgrading scripts from physical resources...");
            copyRecursive(sourceToUse, scmPath);
@@ -1166,7 +1176,7 @@ except Exception:
     if (Math.abs(r - 0.7351) <= 0.0012) {
       p = { category: 'render_3mm', label: 'Crop 2.8mm', suggest: '--crop 2.8mm', needsCrop: true, needsExtendCorners: false };
     } else if (Math.abs(r - 0.7326) <= 0.0012) {
-      p = { category: 'mpc_template', label: 'MPC · Crop 3mm', suggest: '--crop 3mm', needsCrop: true, needsExtendCorners: false };
+      p = { category: 'mpc_template', label: 'MPC · Crop 3/3.3', suggest: '--crop 3mm (per image: 3.0 wide / 3.3 high)', needsCrop: true, needsExtendCorners: false };
     } else if (r >= 0.712 && r <= 0.7195) {
       const rounded = await hasRoundedCorners(file);
       p = rounded
@@ -1191,6 +1201,57 @@ except Exception:
     const file = path.resolve(root[1], src.slice(root[0].length));
     if (!file.startsWith(path.resolve(root[1]) + path.sep) || !fs.existsSync(file)) return null;
     return file;
+  };
+
+  // Per-image crop for SCM's --crop_map (SCM-UI_MU patch), in --crop mm semantics.
+  // Values measured on synthetic templates (art exactly 63.0 x 88.0 mm on the page):
+  // 1200 dpi renders 2.8 / 2.8; MakePlayingCards 822x1122 template 3.0 (width) / 3.3 (height).
+  const PER_IMAGE_CROP: Record<string, [number, number]> = {
+    render_3mm: [2.8, 2.8],
+    mpc_template: [3.0, 3.3],
+    scryfall: [0, 0],
+    no_bleed: [0, 0],
+  };
+  const PER_IMAGE_CROP_TOKEN = '__PER_IMAGE_CROP_MAP__';
+  const buildPerImageCropMap = async (): Promise<{ file: string; counts: Record<string, number>; unknown: string[] }> => {
+    const map: Record<string, [number, number]> = {};
+    const counts: Record<string, number> = {};
+    const unknown: string[] = [];
+    for (const section of ['front', 'double_sided']) {
+      const dir = path.join(scmPath, 'game', section);
+      if (!fs.existsSync(dir)) continue;
+      for (const name of fs.readdirSync(dir)) {
+        if (!/\.(png|jpe?g|webp|bmp)$/i.test(name)) continue;
+        const file = path.join(dir, name);
+        if (!fs.statSync(file).isFile()) continue;
+        const prof = await profileImage(file);
+        const cat = prof?.category || 'unknown';
+        counts[cat] = (counts[cat] || 0) + 1;
+        const crop = PER_IMAGE_CROP[cat];
+        // The generation renames "x.png" to "x_png.png" while SCM runs (see run-command-stream):
+        // key the map by that temporary name.
+        const parsed = path.parse(name);
+        const extLower = parsed.ext.replace('.', '').toLowerCase();
+        const key = parsed.name.endsWith(`_${extLower}`) ? name : `${parsed.name}_${extLower}${parsed.ext}`;
+        // SCM pairs front and double-sided images by file name: the front's crop wins.
+        if (crop) { if (!(key in map) || section === 'front') map[key] = crop; }
+        else unknown.push(`${section}/${name}`);
+      }
+    }
+    const outDir = path.join(scmPath, 'game', 'output');
+    fs.mkdirSync(outDir, { recursive: true });
+    const outFile = path.join(outDir, 'crop_map.json');
+    fs.writeFileSync(outFile, JSON.stringify(map, null, 1));
+    return { file: outFile, counts, unknown };
+  };
+  const resolvePerImageCrop = async (argList: string[], log: (m: string) => void): Promise<string[]> => {
+    const i = argList.indexOf(PER_IMAGE_CROP_TOKEN);
+    if (i === -1) return argList;
+    const { file, counts, unknown } = await buildPerImageCropMap();
+    log(`[Per-image crop] ${Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(', ')}${unknown.length ? ` | not cropped (unknown size): ${unknown.join(', ')}` : ''}`);
+    const out = [...argList];
+    out[i] = file;
+    return out;
   };
 
   app.get('/api/image-profile', async (req: any, res: any) => {
@@ -7651,6 +7712,10 @@ fi
                   finalArgs.push('--crop', normalizedCropList[1]);
               }
           }
+      }
+
+      if (command === 'create_pdf.py') {
+        finalArgs = await resolvePerImageCrop(finalArgs, (m) => sendEvent('stdout', m));
       }
 
       if (req.body.uploadedPluginFilePath) {
