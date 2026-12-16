@@ -66,7 +66,16 @@ async function fetchBin() {
   const out = path.join(tmp, 'x');
   fs.mkdirSync(out);
   if (process.platform === 'win32') {
-    execFileSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${out}' -Force`], { stdio: 'inherit' });
+    // Windows' own bsdtar reads zip files (Git's GNU tar, often first in PATH on CI, does not);
+    // Expand-Archive can break when PowerShell 5 picks up PowerShell 7's Archive module (GitHub runners).
+    const sysTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    try {
+      execFileSync(sysTar, ['-xf', zip, '-C', out], { stdio: 'inherit' });
+    } catch (e) {
+      console.log(`[fetch-upscayl] tar failed (${e.message}), trying .NET ZipFile`);
+      execFileSync('powershell', ['-NoProfile', '-Command',
+        `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${zip}', '${out}')`], { stdio: 'inherit' });
+    }
   } else {
     execFileSync('unzip', ['-q', zip, '-d', out], { stdio: 'inherit' });
   }
