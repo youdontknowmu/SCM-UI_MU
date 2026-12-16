@@ -54,7 +54,8 @@ import {
   Heart,
   Square,
   Star,
-  FileSearch
+  FileSearch,
+  Scissors
 } from 'lucide-react';
 import { detectUiLang, translate, type UiLang } from './i18n';
 import { motion, AnimatePresence } from 'motion/react';
@@ -6667,6 +6668,15 @@ export default function App() {
 
                           {/* Check an existing PDF (e.g. sent by a friend): detect its offset, apply yours */}
                           <OffsetChecker calibration={calibration} pythonPath={pythonPath} addLog={addLog} lang={uiLang} />
+
+                          {/* Check an existing PDF's cut lines (SCM outlines fitted on its registration marks) */}
+                          <CutChecker
+                            calibration={calibration}
+                            pythonPath={pythonPath}
+                            addLog={addLog}
+                            lang={uiLang}
+                            expected={{ paper: String(cmdOptions.paper_size || ''), borderless: !!cmdOptions.borderless, cardSize: String(cmdOptions.card_size || 'standard_mtg') }}
+                          />
                         </div>
                       )}
                     </div>
@@ -13334,6 +13344,199 @@ const AssetItem = React.memo<AssetItemProps>(_AssetItem, (prev, next) => {
 // Offset checker: import a PDF, detect the recto/verso offset already applied to its back
 // pages (registration marks of page 2 vs page 1), compare with the saved one, apply yours.
 // ---------------------------------------------------------------------------
+function CutChecker({ calibration, pythonPath, addLog, lang = 'en', expected }: {
+  calibration: { x: any; y: any; angle: any };
+  pythonPath?: string;
+  addLog: (msg: string) => void;
+  lang?: UiLang;
+  expected: { paper: string; borderless: boolean; cardSize: string };
+}) {
+  const tr = (key: string, vars?: Record<string, string | number>) => translate(lang, key, vars);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const run = async (file: File) => {
+    setBusy(true); setError(''); setResult(null); setPage(1);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('card_size', expected.cardSize);
+      if (pythonPath) fd.append('pythonPath', pythonPath);
+      const res = await fetch('/api/cutcheck', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+      setResult(data);
+      addLog(`[Cut Check] ${file.name}: ${data.page_results?.length || 0} page(s) checked (${data.paper}, ${data.borderless ? 'borderless' : 'default'}, ${data.slots_per_sheet} per sheet).`);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pages: any[] = result?.page_results || [];
+  const current = pages.find(p => p.page === page);
+
+  // Offset applied to the back pages, compared with the saved one
+  const mine = { x: Number(calibration.x) || 0, y: Number(calibration.y) || 0, angle: Number(calibration.angle) || 0 };
+  const fits = (result?.offset?.pairs || []).map((p: any) => p.fit).filter(Boolean);
+  const avg = fits.length ? {
+    x: fits.reduce((a: number, f: any) => a + f.x_offset, 0) / fits.length,
+    y: fits.reduce((a: number, f: any) => a + f.y_offset, 0) / fits.length,
+    angle: fits.reduce((a: number, f: any) => a + f.angle, 0) / fits.length,
+  } : null;
+  const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+  const offsetState = !avg ? null
+    : (near(avg.x, mine.x, 1) && near(avg.y, mine.y, 1) && near(avg.angle, mine.angle, 0.05)) ? 'mine'
+    : (near(avg.x, 0, 1) && near(avg.y, 0, 1) && near(avg.angle, 0, 0.05)) ? 'none' : 'other';
+
+  // Findings
+  const issues: { page: number; level: 'warn' | 'info'; text: string }[] = [];
+  for (const p of pages) {
+    if (p.error) { issues.push({ page: p.page, level: 'warn', text: tr('cut.noMarks') }); continue; }
+    for (const s of p.slots || []) {
+      if (s.empty) continue;
+      if (s.white_in > 0.01) issues.push({ page: p.page, level: 'warn', text: tr('cut.whiteIn', { n: s.n, pct: (s.white_in * 100).toFixed(1) }) });
+      else if (s.white_out > 0.1) issues.push({ page: p.page, level: 'info', text: tr('cut.whiteOut', { n: s.n, pct: (s.white_out * 100).toFixed(0) }) });
+    }
+  }
+  const emptyCount = pages.reduce((a, p) => a + (p.slots || []).filter((s: any) => s.empty).length, 0);
+  const settingsDiffer = result && !result.error && (
+    (expected.paper && result.paper && expected.paper.toLowerCase() !== String(result.paper).toLowerCase()) ||
+    expected.borderless !== !!result.borderless
+  );
+  const fmt = (v: number, d = 1) => (v >= 0 ? '+' : '') + v.toFixed(d);
+  const imgUrl = (name: string) => `/api/cutcheck/image?token=${result.token}&name=${encodeURIComponent(name)}`;
+
+  return (
+    <div className="mt-6 pt-6 border-t border-white/5 space-y-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <div className="w-6 h-6 rounded-full bg-primary-600/20 border border-primary-500/30 flex items-center justify-center text-primary-300"><Scissors size={12} /></div>
+          <h5 className="text-xs font-bold text-white/60">Check a PDF's cut lines</h5>
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) run(f); e.target.value = ''; }}
+        />
+        <button
+          onClick={() => inputRef.current?.click()}
+          disabled={busy}
+          className="px-4 h-[34px] flex items-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition-all text-white/80 disabled:opacity-50"
+        >
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+          {busy ? 'Checking…' : 'Import PDF'}
+        </button>
+      </div>
+      <p className="text-[11px] text-white/40 leading-relaxed">
+        For a PDF made with SCM: draws SCM's cut outlines (magenta, same as Show cut outlines) on every page, placed with the registration marks, back pages included. White paper inside a cut line is shown in red. Card size used: {expected.cardSize}.
+      </p>
+
+      {error && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-300">{error}</div>}
+
+      {result && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {[
+              String(result.paper || '?').toUpperCase(),
+              result.borderless ? 'borderless' : 'default (not borderless)',
+              `${result.registration} marks`,
+              `${result.slots_per_sheet} per sheet`,
+              `${result.pages} page${result.pages > 1 ? 's' : ''}`,
+            ].map(t => (
+              <span key={t} className={cn("px-2 py-0.5 rounded-full border", settingsDiffer ? "bg-amber-500/10 border-amber-500/30 text-amber-300" : "bg-white/5 border-white/10 text-white/70")}>{t}</span>
+            ))}
+            {emptyCount > 0 && <span className="px-2 py-0.5 rounded-full border bg-white/5 border-white/10 text-white/50">{emptyCount} empty slot{emptyCount > 1 ? 's' : ''}</span>}
+          </div>
+
+          {settingsDiffer && (
+            <div className="p-3 rounded-xl border text-xs flex items-start gap-2 bg-amber-500/10 border-amber-500/20 text-amber-300">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <span>{tr('cut.settingsDiffer', { paper: String(result.paper || '?').toUpperCase(), bl: result.borderless ? 'borderless' : 'default', epaper: expected.paper.toUpperCase(), ebl: expected.borderless ? 'borderless' : 'default' })}</span>
+            </div>
+          )}
+          {(result.warnings || []).map((w: string) => (
+            <div key={w} className="p-3 rounded-xl border text-xs bg-amber-500/10 border-amber-500/20 text-amber-300">{w}</div>
+          ))}
+
+          {offsetState && (
+            <div className={cn(
+              "p-3 rounded-xl border text-xs flex items-start gap-2",
+              offsetState === 'mine' ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-300" : "bg-amber-500/10 border-amber-500/20 text-amber-300"
+            )}>
+              {offsetState === 'mine' ? <CheckCircle size={14} className="shrink-0 mt-0.5" /> : <AlertTriangle size={14} className="shrink-0 mt-0.5" />}
+              <span>
+                {offsetState === 'mine' && tr('cut.offsetMine')}
+                {offsetState === 'none' && tr('cut.offsetNone')}
+                {offsetState === 'other' && tr('cut.offsetOther', { x: fmt(avg!.x), y: fmt(avg!.y), a: fmt(avg!.angle, 2) })}
+              </span>
+            </div>
+          )}
+
+          {issues.length === 0 ? (
+            <div className="p-3 rounded-xl border text-xs flex items-start gap-2 bg-emerald-500/10 border-emerald-500/20 text-emerald-300">
+              <CheckCircle size={14} className="shrink-0 mt-0.5" />
+              <span>{tr('cut.noIssue')}</span>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-white/10 divide-y divide-white/5 text-xs max-h-40 overflow-y-auto custom-scrollbar">
+              {issues.map((it, i) => (
+                <button
+                  key={i}
+                  onClick={() => setPage(it.page)}
+                  className={cn("w-full text-left px-3 py-2 hover:bg-white/5 flex gap-2", it.level === 'warn' ? "text-amber-300" : "text-white/60")}
+                >
+                  <span className="font-mono shrink-0">p.{it.page}</span><span>{it.text}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <p className="text-[11px] text-white/40">{tr('cut.lookAt')}</p>
+
+          {pages.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-1">
+                {pages.map(p => (
+                  <button
+                    key={p.page}
+                    onClick={() => setPage(p.page)}
+                    className={cn(
+                      "min-w-[30px] h-[26px] px-2 rounded-lg text-[11px] font-bold border transition-all",
+                      p.page === page ? "bg-primary-600 border-primary-500 text-white" : "bg-white/5 border-white/10 text-white/60 hover:bg-white/10",
+                      (p.error || issues.some(it => it.page === p.page && it.level === 'warn')) && p.page !== page && "border-amber-500/50 text-amber-300"
+                    )}
+                  >
+                    {p.page}
+                  </button>
+                ))}
+              </div>
+              {current?.image ? (
+                <a href={imgUrl(current.image)} target="_blank" rel="noopener noreferrer" title="Open at full size">
+                  <img src={imgUrl(current.image)} alt={`Page ${page}`} className="w-full rounded-xl border border-white/10 bg-white" />
+                </a>
+              ) : current?.error ? (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300">{tr('cut.noMarks')}</div>
+              ) : null}
+              {current && !current.error && (
+                <p className="text-[10px] text-white/30 font-mono">
+                  fit: shift {current.shift_mm?.[0]} / {current.shift_mm?.[1]} mm, angle {current.angle}°, residual {current.residual_px} px
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function OffsetChecker({ calibration, pythonPath, addLog, lang = 'en' }: {
   calibration: { x: any; y: any; angle: any };
   pythonPath?: string;

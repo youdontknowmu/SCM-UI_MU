@@ -883,7 +883,7 @@ except Exception:
 
         // SCM-UI_MU helper scripts that live next to SCM's own (offset detection)
         try {
-          for (const f of ['detect_offset.py', 'offset_backs.py']) {
+          for (const f of ['detect_offset.py', 'offset_backs.py', 'check_cut.py']) {
             const src = path.join(sourceToUse, f);
             const dst = path.join(scmPath, f);
             if (!fs.existsSync(src)) continue;
@@ -2031,6 +2031,46 @@ except Exception:
 
   // Apply an offset (x, y in px @300 ppi, angle in degrees) to the checked PDF's back pages
   // (ppi = fallback resolution for back pages that are not a single full-page image).
+  // Cut-line check of an existing PDF (check_cut.py): SCM's cut outlines drawn on every page,
+  // fitted with the registration marks, plus a per-slot report. Results kept for a day.
+  const cutCheckDir = path.join(offsetCheckDir, 'cut');
+  app.post('/api/cutcheck', upload.single('file'), async (req: any, res: any) => {
+    const file = req.file;
+    if (!file) return res.status(400).json({ error: 'No PDF received' });
+    try {
+      fs.mkdirSync(cutCheckDir, { recursive: true });
+      const now = Date.now();
+      for (const d of fs.readdirSync(cutCheckDir)) {
+        if (d.startsWith('_')) continue;
+        const full = path.join(cutCheckDir, d);
+        try { if (now - fs.statSync(full).mtimeMs > 24 * 3600 * 1000) fs.rmSync(full, { recursive: true, force: true }); } catch (_) {}
+      }
+      const token = crypto.randomBytes(12).toString('hex');
+      const dir = path.join(cutCheckDir, token);
+      fs.mkdirSync(dir, { recursive: true });
+      const pdfPath = path.join(dir, 'input.pdf');
+      fs.renameSync(file.path, pdfPath);
+      const cardSize = /^[a-z0-9_]+$/i.test(String(req.body?.card_size || '')) ? String(req.body.card_size) : 'standard_mtg';
+      const r = await runPythonScript('check_cut.py', [pdfPath, '--out', path.join(dir, 'pages'), '--cache', path.join(cutCheckDir, '_refs'), '--card_size', cardSize, '--json'], req.body?.pythonPath, 1200000);
+      if (r.code !== 0) return res.status(500).json({ error: (r.stderr || r.stdout || 'check failed').trim().split('\n').slice(-3).join(' ') });
+      const data = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+      try { fs.unlinkSync(pdfPath); } catch (_) {}
+      res.json({ success: !data.error, token, name: file.originalname, ...data });
+    } catch (err: any) {
+      try { if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch (_) {}
+      res.status(500).json({ error: err.message || String(err) });
+    }
+  });
+
+  app.get('/api/cutcheck/image', (req: any, res: any) => {
+    const token = offsetToken(req.query.token);
+    const name = String(req.query.name || '');
+    if (!token || !/^page\d+\.jpg$/.test(name)) return res.status(400).end();
+    const p = path.join(cutCheckDir, token, 'pages', name);
+    if (!fs.existsSync(p)) return res.status(404).end();
+    res.sendFile(p);
+  });
+
   app.post('/api/offset/apply', async (req: any, res: any) => {
     const token = offsetToken(req.body?.token);
     if (!token) return res.status(400).json({ error: 'Invalid token' });
