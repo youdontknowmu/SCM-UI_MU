@@ -1758,8 +1758,8 @@ const LightboxGallery = ({
 
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('dashboard');
-  const [assetViewMode, setAssetViewMode] = useState<'project' | 'library' | 'plugins'>('project');
+  const [activeTab, setActiveTab] = useState<Tab>('assets');
+  const [assetViewMode, setAssetViewMode] = useState<'project' | 'library' | 'plugins'>('plugins');
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [logs, setLogs] = useState<string[]>(["[System] Initializing Silhouette Master Virtual Bridge..."]);
   const [isPdfPresetsOpen, setIsPdfPresetsOpen] = useState(false);
@@ -2940,10 +2940,10 @@ export default function App() {
     if (!isInput) {
       if (match('toggleConsole')) {
         e.preventDefault();
-        setActiveTab(p => p === 'console' ? 'dashboard' : 'console');
+        setActiveTab(p => p === 'console' ? 'builder' : 'console');
         return;
       }
-      if (match('tabDashboard')) { e.preventDefault(); setActiveTab('dashboard'); return; }
+      if (match('tabDashboard')) { e.preventDefault(); setActiveTab('builder'); return; }  // Alt+1: PDF Builder (Dashboard removed)
       if (match('tabWorkspace')) { e.preventDefault(); setActiveTab('assets'); setAssetViewMode('project'); return; }
       if (match('tabLibrary')) { e.preventDefault(); setActiveTab('assets'); setAssetViewMode('library'); return; }
       if (match('tabPlugins')) {
@@ -5872,156 +5872,6 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Sidebar */}
-      <aside className={cn(
-        "hidden md:flex flex-col border-r border-white/5 bg-[#0f0f13] transition-all duration-300 relative",
-        isSidebarCollapsed ? "w-20" : "w-64"
-      )}>
-        <div className={cn("p-6 pb-2", isSidebarCollapsed && "px-4")}>
-          <div className="flex items-center justify-between mb-8 group relative">
-            <div
-              className={cn("flex items-center gap-3 cursor-pointer", isSidebarCollapsed && "w-full justify-center")}
-              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-              title={isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-            >
-              <div className="w-10 h-10 bg-primary-600 rounded-xl shadow-lg shadow-primary-600/30 shrink-0 select-none flex items-center justify-center">
-                {appIcon ? (
-                  <img src={appIcon} className="w-5 h-5 object-contain" referrerPolicy="no-referrer" alt="Logo" />
-                ) : (
-                  <Layers className="w-5 h-5 text-white" />
-                )}
-              </div>
-              {!isSidebarCollapsed && (
-                <motion.h1
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className="font-extrabold text-base tracking-tighter whitespace-nowrap text-white select-none"
-                >
-                  SCMUI
-                </motion.h1>
-              )}
-            </div>
-          </div>
-
-          <nav className="space-y-1">
-            <SidebarItem
-              icon={<Settings size={18} />}
-              label="Dashboard"
-              active={activeTab === 'dashboard'}
-              onClick={() => setActiveTab('dashboard')}
-              collapsed={isSidebarCollapsed}
-            />
-            <SidebarItem
-              icon={<ImageIcon size={18} />}
-              label="Card Fetcher"
-              active={activeTab === 'assets'}
-              onClick={() => {
-                setActiveTab('assets');
-                setAssetViewMode('plugins'); // card search & download (MPCFill, Scryfall...); Project / Library stay one click away
-              }}
-              collapsed={isSidebarCollapsed}
-            />
-            <SidebarItem
-              icon={<Layers size={18} />}
-              label="PDF Builder"
-              active={activeTab === 'builder'}
-              onClick={() => setActiveTab('builder')}
-              collapsed={isSidebarCollapsed}
-            />
-            <SidebarItem
-              icon={<Terminal size={18} />}
-              label="System Console"
-              active={activeTab === 'console'}
-              onClick={() => setActiveTab('console')}
-              collapsed={isSidebarCollapsed}
-            />
-          </nav>
-        </div>
-
-        {!isSidebarCollapsed ? (
-          <div className="mt-auto p-6 space-y-4">
-            <div className="p-4 rounded-xl bg-primary-600/10 border border-primary-500/20 space-y-2">
-              <p className="text-[10px] font-semibold text-primary-400 uppercase tracking-widest">Status</p>
-              <div className="space-y-1 text-xs">
-                <div className="flex justify-between items-center">
-                  <span className="text-white/40 text-[10px]">Python</span>
-                  {pythonStatus === null ? (
-                    <span className="text-white/40 font-mono text-[10px]">Checking...</span>
-                  ) : pythonStatus.found ? (
-                    <span className="text-emerald-400 font-mono text-[10px] flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> {pythonStatus.version} ({pythonStatus.type})</span>
-                  ) : (
-                    <span className="text-rose-400 font-mono text-[10px] flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Python Not Found</span>
-                  )}
-                </div>
-                <div
-                  className="flex justify-between items-center cursor-pointer group/ver p-1 -m-1 rounded-lg hover:bg-white/5 transition-all"
-                  onClick={() => {
-                    setShowThemeSettings(true);
-                    setSettingsTab('system');
-                  }}
-                  title="Click to check updates or switch versions"
-                >
-                  <span className="text-white/40 text-[10px] group-hover/ver:text-white/70 transition-colors flex items-center gap-1">
-                    Version
-                    <ExternalLink size={9} className="opacity-0 group-hover/ver:opacity-100 transition-opacity" />
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {updateInfo?.hasUpdate && (
-                      <span className="flex h-2 w-2 relative">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
-                      </span>
-                    )}
-                    <span className={cn(
-                      "font-mono text-[10px] transition-colors",
-                      updateInfo?.hasUpdate ? "text-primary-400 font-bold" : "text-white/80 group-hover/ver:text-white"
-                    )}>
-                      {updateInfo?.currentVersion ? (updateInfo.currentVersion.startsWith('v') || updateInfo.currentVersion.startsWith('V') ? updateInfo.currentVersion : `v${updateInfo.currentVersion}`) : 'v3.0.11'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4 px-2 pt-2 border-t border-white/5">
-              <p className="text-[10px] font-semibold text-white/20 uppercase tracking-widest">Support the Creators</p>
-              <div className="space-y-3">
-                <a
-                  href="https://www.paypal.com/donate/?hosted_button_id=ZH2XCSLXERBW8"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full flex flex-col group transition-all text-left"
-                >
-                  <div className="flex items-center justify-between text-xs text-white/40 group-hover:text-primary-400 transition-colors">
-                    <span className="font-semibold">Donate to Alan Cha</span>
-                    <ExternalLink size={14} className="opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                  <span className="text-[10px] text-white/20 mt-0.5">SCM Creator</span>
-                </a>
-                <a
-                  href="https://www.paypal.com/donate/?business=YB3JBRNMXGUWG&no_recurring=0&item_name=Thanks+for+supporting+SCMUI%21&currency_code=USD"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full flex flex-col group transition-all text-left"
-                >
-                  <div className="flex items-center justify-between text-xs text-white/40 group-hover:text-primary-400 transition-colors">
-                    <span className="font-semibold">Donate to Cecil Carnes</span>
-                    <ExternalLink size={14} className="opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                  <span className="text-[10px] text-white/20 mt-0.5">SCM UI Creator</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-auto p-4 flex flex-col items-center gap-4 py-8 invisible">
-            <div className={cn("w-2 h-2 rounded-full", status?.installed ? "bg-emerald-500" : "bg-amber-500")} />
-            <button className="text-white/20 hover:text-white transition-colors">
-              <MessageSquare size={18} />
-            </button>
-          </div>
-        )}
-      </aside>
 
       {/* Main Content */}
       <ErrorBoundary>
@@ -6029,8 +5879,35 @@ export default function App() {
           {/* Header */}
           <header className="h-16 border-b border-white/5 px-4 md:px-8 flex items-center justify-between bg-[#0f0f13]/50 backdrop-blur-sm z-10 font-mono">
             <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 select-none">
+                <div className="w-9 h-9 bg-primary-600 rounded-xl shadow-lg shadow-primary-600/30 shrink-0 flex items-center justify-center">
+                  {appIcon ? (
+                    <img src={appIcon} className="w-5 h-5 object-contain" referrerPolicy="no-referrer" alt="Logo" />
+                  ) : (
+                    <Layers className="w-5 h-5 text-white" />
+                  )}
+                </div>
+                <span className="font-extrabold text-base tracking-tighter text-white font-sans">SCMUI</span>
+              </div>
+              <button
+                onClick={() => { setShowThemeSettings(true); setSettingsTab('system'); }}
+                className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/5 transition-all"
+                title={pythonStatus === null ? 'Checking Python…' : pythonStatus.found ? `Python ${pythonStatus.version} (${pythonStatus.type}) - click to check updates` : 'Python not found - click for settings'}
+              >
+                <span className={cn("w-1.5 h-1.5 rounded-full",
+                  pythonStatus === null ? "bg-white/30" : pythonStatus.found ? "bg-emerald-500" : "bg-rose-500")} />
+                <span className={cn("text-[10px]", updateInfo?.hasUpdate ? "text-primary-400 font-bold" : "text-white/60")}>
+                  {updateInfo?.currentVersion ? (updateInfo.currentVersion.startsWith('v') || updateInfo.currentVersion.startsWith('V') ? updateInfo.currentVersion : `v${updateInfo.currentVersion}`) : 'v3.0.11'}
+                </span>
+                {updateInfo?.hasUpdate && (
+                  <span className="flex h-2 w-2 relative">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
+                  </span>
+                )}
+              </button>
               {loadedProject && (
-                <div className="hidden sm:flex items-center gap-2">
+                <div className="hidden lg:flex items-center gap-2">
                   <span className="text-[10px] font-bold text-white/20 uppercase tracking-widest">Project</span>
                   <ChevronRight size={12} className="text-white/10" />
                   <span className="text-sm font-semibold text-white/60">{loadedProject}</span>
@@ -6096,73 +5973,47 @@ export default function App() {
             </div>
           </header>
 
+          {/* Workflow: Card Fetcher -> Current Project -> PDF Builder, Saved Cards feeding the project */}
+          <WorkflowNav
+            step={activeTab === 'builder' || activeTab === 'console' ? 'builder'
+              : activeTab === 'assets' ? (assetViewMode === 'plugins' ? 'fetcher' : assetViewMode === 'library' ? 'saved' : 'project')
+              : 'fetcher'}
+            projectCount={Array.isArray(status?.assets?.fronts) ? status.assets.fronts.length : 0}
+            savedCount={Array.isArray(status?.library?.fronts) ? status.library.fronts.length : 0}
+            onSelect={(target) => {
+              setSelectedAssets(new Set());
+              if (target === 'builder') { setActiveTab('builder'); return; }
+              setActiveTab('assets');
+              setAssetViewMode(target === 'fetcher' ? 'plugins' : target === 'saved' ? 'library' : 'project');
+              if (target === 'fetcher' && assetFilter === 'back') setAssetFilter('all');
+            }}
+          />
+
           {/* Tab Content */}
           <div id="main-scroll-container" className="flex-1 overflow-y-auto p-4 md:p-8 relative min-h-0">
-            <AnimatePresence mode="wait">
-              {activeTab === 'dashboard' && (
-                <div className="flex flex-col gap-6">
-                  {status?.isElectron && status?.integrityOk === false && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-6"
-                    >
-                      <div className="flex items-start gap-4 text-left">
-                        <div className="p-3 bg-rose-500/20 rounded-xl border border-rose-500/40">
-                          <ShieldCheck className="text-rose-400" size={24} />
-                        </div>
-                        <div>
-                          <h3 className="text-lg font-bold text-white mb-1">Local Scripts Missing</h3>
-                          <p className="text-sm text-white/60 max-w-xl">
-                            The core Python scripts aren't present in your local app data directory. This usually happens if initialization failed during first run.
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={handleRepair}
-                        className="px-6 py-3 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold transition-all flex items-center gap-2 whitespace-nowrap"
-                      >
-                        <RefreshCw size={18} className={isProcessing ? "animate-spin" : ""} />
-                        {isProcessing ? 'Restoring...' : 'Repair Scripts'}
-                      </button>
-                    </motion.div>
-                  )}
-
-                  <motion.div
-                    key="dashboard"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    className="max-w-4xl space-y-6"
-                  >
-                    <section className="p-8 rounded-2xl bg-[#0f0f13] border border-white/5 relative overflow-hidden group">
-                      <h2 className="text-2xl font-bold mb-2">Silhouette Master Studio</h2>
-                      <p className="text-white/60 max-w-xl leading-relaxed mb-6">
-                        High-performance card generation engine. Build custom PDFs with precision blade offset calibration.
-                      </p>
-                      <div className="flex items-center gap-3">
-                        <button
-                          onClick={() => setActiveTab('builder')}
-                          className="px-6 py-2.5 bg-primary-600 hover:bg-primary-500 rounded-xl font-semibold transition-all flex items-center gap-2 shadow-lg shadow-primary-600/20"
-                        >
-                          <Layers size={18} />
-                          Launch PDF Builder
-                        </button>
-                        <a
-                          href="https://alan-cha.github.io/silhouette-card-maker/tutorial/"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-6 py-2.5 bg-white/5 hover:bg-white/10 rounded-xl font-semibold border border-white/10 transition-all flex items-center gap-2 text-white/80"
-                        >
-                          <Book size={18} />
-                          Tutorial Guide
-                        </a>
-                      </div>
-                    </section>
-                  </motion.div>
+            {status?.isElectron && status?.integrityOk === false && (
+              <div className="mb-6 bg-rose-500/10 border border-rose-500/30 rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-6">
+                <div className="flex items-start gap-4 text-left">
+                  <div className="p-3 bg-rose-500/20 rounded-xl border border-rose-500/40">
+                    <ShieldCheck className="text-rose-400" size={24} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-white mb-1">Local Scripts Missing</h3>
+                    <p className="text-sm text-white/60 max-w-xl">
+                      The core Python scripts aren't present in your local app data directory. This usually happens if initialization failed during first run.
+                    </p>
+                  </div>
                 </div>
-              )}
-
+                <button
+                  onClick={handleRepair}
+                  className="px-6 py-3 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold transition-all flex items-center gap-2 whitespace-nowrap"
+                >
+                  <RefreshCw size={18} className={isProcessing ? "animate-spin" : ""} />
+                  {isProcessing ? 'Restoring...' : 'Repair Scripts'}
+                </button>
+              </div>
+            )}
+            <AnimatePresence mode="wait">
               {activeTab === 'builder' && (
                 <motion.div
                   key="builder"
@@ -6836,6 +6687,18 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Footer: debug console */}
+                  <div className="col-span-full w-full mt-8 pt-6 border-t border-white/5 flex justify-center">
+                    <button
+                      onClick={() => setActiveTab('console')}
+                      className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-xs font-bold text-white/50 hover:text-white transition-all"
+                      title="Logs of every action and command (Ctrl+`)"
+                    >
+                      <Terminal size={14} /> Debug console
+                      {logs.some(l => l.startsWith('[Error]')) && <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
+                    </button>
+                  </div>
                 </motion.div>
               )}
 
@@ -6847,6 +6710,15 @@ export default function App() {
                   exit={{ opacity: 0 }}
                   className="h-full flex flex-col"
                 >
+                  <div className="flex items-center justify-between mb-4">
+                    <button
+                      onClick={() => setActiveTab('builder')}
+                      className="flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-xs font-bold text-white/70 transition-all"
+                    >
+                      <ChevronRight size={14} className="rotate-180" /> Back to PDF Builder
+                    </button>
+                    <span className="text-[10px] font-semibold text-white/30 uppercase tracking-widest">Debug console</span>
+                  </div>
                   <div className="flex-1 bg-black/40 rounded-2xl border border-white/5 p-6 font-mono text-sm overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
                     {logs.map((log, i) => (
                       <div key={`log-${i}`} className={cn(
@@ -6895,14 +6767,14 @@ export default function App() {
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <h2 className="text-3xl font-bold tracking-tight">
-                          {assetViewMode === 'project' ? 'Project' : assetViewMode === 'library' ? 'Library' : 'Plugin Staging'}
+                          {assetViewMode === 'project' ? 'Current Project' : assetViewMode === 'library' ? 'Saved Cards' : 'Card Fetcher'}
                         </h2>
                         <p className="text-white/40">
                           {assetViewMode === 'project'
-                            ? 'Managing card assets currently staged for PDF generation.'
+                            ? 'The cards that will go in the PDF.'
                             : assetViewMode === 'library'
-                              ? 'Source gallery of your card templates.'
-                              : 'Manage and sync cards from community database integrations.'}
+                              ? 'Cards you kept for later: add them to the current project when needed.'
+                              : 'Find and download cards (MPCFill, Scryfall…), then send them to the project or keep them in Saved Cards.'}
                         </p>
                         {assetViewMode === 'project' && (() => {
                           // Sheet count: each front takes one slot (a double-sided card is printed on
@@ -6973,57 +6845,6 @@ export default function App() {
                           )}
                         </div>
                       )}
-                    </div>
-
-                    {/* Primary Tab Switcher */}
-                    <div className="flex justify-center md:justify-end w-full">
-                      <div className="flex bg-[#07070a] p-1 border border-white/5 rounded-xl gap-1 w-full md:w-[380px] shadow-inner">
-                        <button
-                          onClick={() => {
-                            setActiveTab('assets');
-                            setAssetViewMode('plugins');
-                            setSelectedAssets(new Set());
-                          }}
-                          className={cn(
-                            "flex-1 py-2 px-3 rounded-lg text-[10px] uppercase font-bold tracking-widest transition-all text-center",
-                            assetViewMode === 'plugins'
-                              ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20"
-                              : "text-white/40 hover:text-white hover:bg-white/5"
-                          )}
-                        >
-                          Card Fetcher
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveTab('assets');
-                            setAssetViewMode('library');
-                            setSelectedAssets(new Set());
-                          }}
-                          className={cn(
-                            "flex-1 py-1 px-3 rounded-lg text-[10px] uppercase font-bold tracking-widest transition-all text-center",
-                            assetViewMode === 'library'
-                              ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20"
-                              : "text-white/40 hover:text-white hover:bg-white/5"
-                          )}
-                        >
-                          Library
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveTab('assets');
-                            setAssetViewMode('project');
-                            setSelectedAssets(new Set());
-                          }}
-                          className={cn(
-                            "flex-1 py-2 px-3 rounded-lg text-[10px] uppercase font-bold tracking-widest transition-all text-center",
-                            assetViewMode === 'project'
-                              ? "bg-primary-600 text-white shadow-lg shadow-primary-600/20"
-                              : "text-white/40 hover:text-white hover:bg-white/5"
-                          )}
-                        >
-                          Project
-                        </button>
-                      </div>
                     </div>
 
                     {/* Consistent Toolbar */}
@@ -9577,7 +9398,7 @@ export default function App() {
                 <div className="space-y-3 overflow-y-auto pr-2 custom-scrollbar flex-1 mb-6">
                   {Object.keys(shortcuts).map(action => (
                     <div key={action} className="p-3 bg-white/5 border border-white/5 rounded-2xl flex flex-col gap-2">
-                      <span className="text-xs font-medium text-white/80 capitalize px-1">{action.replace('tabWorkspace', 'tabProject').replace(/([A-Z])/g, ' $1').trim()}</span>
+                      <span className="text-xs font-medium text-white/80 capitalize px-1">{action.replace('tabWorkspace', 'tabCurrentProject').replace('tabDashboard', 'tabPdfBuilder').replace('tabLibrary', 'tabSavedCards').replace('tabPlugins', 'tabCardFetcher').replace(/([A-Z])/g, ' $1').trim()}</span>
                       <input
                         type="text"
                         value={shortcuts[action]}
@@ -10163,6 +9984,35 @@ export default function App() {
                         </>
                       )}
                     </button>
+                  </div>
+
+                  {/* Support the creators (was in the sidebar) */}
+                  <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                    <p className="text-[10px] font-semibold text-white/30 uppercase tracking-widest">Support the Creators</p>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <a
+                        href="https://www.paypal.com/donate/?hosted_button_id=ZH2XCSLXERBW8"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex flex-col group transition-all text-left p-3 rounded-xl bg-black/20 hover:bg-black/40 border border-white/5"
+                      >
+                        <span className="flex items-center justify-between text-xs font-semibold text-white/60 group-hover:text-primary-400 transition-colors">
+                          Donate to Alan Cha <ExternalLink size={12} />
+                        </span>
+                        <span className="text-[10px] text-white/30 mt-0.5">SCM Creator</span>
+                      </a>
+                      <a
+                        href="https://www.paypal.com/donate/?business=YB3JBRNMXGUWG&no_recurring=0&item_name=Thanks+for+supporting+SCMUI%21&currency_code=USD"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex flex-col group transition-all text-left p-3 rounded-xl bg-black/20 hover:bg-black/40 border border-white/5"
+                      >
+                        <span className="flex items-center justify-between text-xs font-semibold text-white/60 group-hover:text-primary-400 transition-colors">
+                          Donate to Cecil Carnes <ExternalLink size={12} />
+                        </span>
+                        <span className="text-[10px] text-white/30 mt-0.5">SCM UI Creator</span>
+                      </a>
+                    </div>
                   </div>
                 </div>
               )}
@@ -10850,40 +10700,28 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Bottom Nav on Mobile */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-[#0f0f13] border-t border-white/5 flex items-center justify-around z-40 px-4">
-        <button
-          onClick={() => setActiveTab('dashboard')}
-          className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", activeTab === 'dashboard' ? "text-primary-500" : "text-white/40")}
-        >
-          <Settings size={20} />
-          <span className="text-[9px] font-medium font-sans">Dashboard</span>
-        </button>
-        <button
-          onClick={() => {
-            setActiveTab('assets');
-            setAssetViewMode('plugins');
-            setSelectedAssets(new Set());
-          }}
-          className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", activeTab === 'assets' ? "text-primary-500" : "text-white/40")}
-        >
-          <ImageIcon size={20} />
-          <span className="text-[9px] font-medium font-sans">Cards</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('builder')}
-          className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", activeTab === 'builder' ? "text-primary-500" : "text-white/40")}
-        >
-          <Layers size={20} />
-          <span className="text-[9px] font-medium font-sans">PDF Builder</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('console')}
-          className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", activeTab === 'console' ? "text-primary-500" : "text-white/40")}
-        >
-          <Terminal size={20} />
-          <span className="text-[9px] font-medium font-sans">Console</span>
-        </button>
+      {/* Bottom Nav on Mobile: the 4 workflow steps */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-[#0f0f13] border-t border-white/5 flex items-center justify-around z-40 px-2">
+        {([
+          { key: 'fetcher', label: 'Fetcher', icon: <Search size={20} />, active: activeTab === 'assets' && assetViewMode === 'plugins' },
+          { key: 'saved', label: 'Saved', icon: <Star size={20} />, active: activeTab === 'assets' && assetViewMode === 'library' },
+          { key: 'project', label: 'Project', icon: <ImageIcon size={20} />, active: activeTab === 'assets' && assetViewMode === 'project' },
+          { key: 'builder', label: 'PDF Builder', icon: <Layers size={20} />, active: activeTab === 'builder' || activeTab === 'console' },
+        ] as const).map(item => (
+          <button
+            key={item.key}
+            onClick={() => {
+              setSelectedAssets(new Set());
+              if (item.key === 'builder') { setActiveTab('builder'); return; }
+              setActiveTab('assets');
+              setAssetViewMode(item.key === 'fetcher' ? 'plugins' : item.key === 'saved' ? 'library' : 'project');
+            }}
+            className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1 transition-colors", item.active ? "text-primary-500" : "text-white/40")}
+          >
+            {item.icon}
+            <span className="text-[9px] font-medium font-sans">{item.label}</span>
+          </button>
+        ))}
       </nav>
 
       <PresetManager
@@ -13344,6 +13182,76 @@ const AssetItem = React.memo<AssetItemProps>(_AssetItem, (prev, next) => {
 // Offset checker: import a PDF, detect the recto/verso offset already applied to its back
 // pages (registration marks of page 2 vs page 1), compare with the saved one, apply yours.
 // ---------------------------------------------------------------------------
+type WorkflowStep = 'fetcher' | 'saved' | 'project' | 'builder';
+
+// Top navigation shown as the workflow: Card Fetcher -> Current Project -> PDF Builder,
+// with Saved Cards above Current Project, feeding it. Arrows light up up to the current step.
+function WorkflowNav({ step, projectCount, savedCount, onSelect }: {
+  step: WorkflowStep;
+  projectCount: number;
+  savedCount: number;
+  onSelect: (s: WorkflowStep) => void;
+}) {
+  const order: Record<WorkflowStep, number> = { fetcher: 0, saved: 1, project: 1, builder: 2 };
+  const pos = order[step];
+  const Pill = ({ id, n, label, count, small }: { id: WorkflowStep; n?: number; label: string; count?: number; small?: boolean }) => {
+    const active = step === id;
+    const done = !active && id !== 'saved' && order[id] < pos;
+    return (
+      <button
+        onClick={() => onSelect(id)}
+        className={cn(
+          "flex items-center gap-2 rounded-xl border font-bold uppercase tracking-widest transition-all whitespace-nowrap",
+          small ? "px-3 py-1.5 text-[10px]" : "px-4 py-2.5 text-[11px]",
+          active ? "bg-primary-600 border-primary-500 text-white shadow-lg shadow-primary-600/30"
+            : done ? "bg-primary-600/10 border-primary-500/30 text-primary-300 hover:bg-primary-600/20"
+              : "bg-white/5 border-white/10 text-white/50 hover:text-white hover:bg-white/10"
+        )}
+      >
+        {n !== undefined && (
+          <span className={cn("w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold",
+            active ? "bg-white text-primary-600" : done ? "bg-primary-500/30 text-primary-200" : "bg-white/10 text-white/60")}>{n}</span>
+        )}
+        {label}
+        {count !== undefined && count > 0 && (
+          <span className={cn("px-1.5 py-0.5 rounded-md text-[9px] font-mono tracking-normal",
+            active ? "bg-white/20 text-white" : "bg-white/10 text-white/60")}>{count}</span>
+        )}
+      </button>
+    );
+  };
+  const Arrow = ({ lit }: { lit: boolean }) => (
+    <div className="flex items-center flex-1 min-w-[24px] max-w-[160px]">
+      <div className={cn("h-[2px] flex-1 rounded-full transition-colors", lit ? "bg-gradient-to-r from-primary-600 to-primary-400" : "bg-white/10")} />
+      <ChevronRight size={16} className={cn("-ml-1.5 shrink-0 transition-colors", lit ? "text-primary-400" : "text-white/20")} />
+    </div>
+  );
+  return (
+    <div className="hidden md:block border-b border-white/5 bg-[#0f0f13]/40 px-8 pt-2 pb-3">
+      <div className="grid grid-cols-[auto_1fr_auto_1fr_auto] items-end max-w-4xl mx-auto">
+        {/* row 1: Saved Cards above Current Project, arrow pointing down into it */}
+        <div />
+        <div />
+        <div className="flex flex-col items-center">
+          <Pill id="saved" label="Saved Cards" count={savedCount} small />
+          <div className="flex flex-col items-center h-4">
+            <div className={cn("w-[2px] flex-1", step === 'saved' ? "bg-primary-400" : "bg-white/10")} />
+          </div>
+          <ChevronDown size={14} className={cn("-mt-2 mb-0.5", step === 'saved' ? "text-primary-400" : "text-white/20")} />
+        </div>
+        <div />
+        <div />
+        {/* row 2: the main flow */}
+        <Pill id="fetcher" n={1} label="Card Fetcher" />
+        <Arrow lit={pos >= 1} />
+        <Pill id="project" n={2} label="Current Project" count={projectCount} />
+        <Arrow lit={pos >= 2} />
+        <Pill id="builder" n={3} label="PDF Builder" />
+      </div>
+    </div>
+  );
+}
+
 function CutChecker({ calibration, pythonPath, addLog, lang = 'en', expected }: {
   calibration: { x: any; y: any; angle: any };
   pythonPath?: string;
