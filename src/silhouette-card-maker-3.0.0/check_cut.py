@@ -42,7 +42,9 @@ from detect_offset import find_marks, detect as detect_offset  # noqa: E402
 PPI = 300
 PX_PER_MM = PPI / 25.4
 SLOT_R, SLOT_B = 10, 200          # slot colour (10, slot+1, 200) in the reference page
-WHITE = 240                       # paper white: every channel above this
+WHITE = 240                       # empty slot test: every channel above this
+PAPER = 250                       # bare paper: every channel at least this (paper renders at 255;
+                                  # 250 leaves room for JPEG ringing next to the image edge)
 IN_MM, OUT_MM = 0.6, 0.5          # rings checked inside / outside the cut line
 CACHE_VERSION = 1
 
@@ -177,11 +179,14 @@ PAPER_BIG_R = 2           # enclosed white area outside the slots counted as pap
                           # (2r+1) x (2r+1) low-res square, i.e. about 1.7 mm
 
 
-def paper_mask(white_full, slots_page):
+def paper_mask(rgb, slots_page):
     """Bare paper: white connected to the page border, or to a large white area outside every slot.
     White parts of card images (highlights, white text), even when they run into the bleed, are cut
     off from the paper by the image around them and are left out.
     Connectivity is computed at low resolution (any white in a 4x4 block), with numpy only."""
+    mn = rgb.min(axis=2)
+    white_full = mn >= PAPER
+    pure = mn == 255
     H, W = white_full.shape
     f = PAPER_LO
     h, w = H // f, W // f
@@ -190,7 +195,8 @@ def paper_mask(white_full, slots_page):
     out_lo = (slots_page[:h * f, :w * f] < 0).reshape(h, f, w, f).all(axis=(1, 3))
     seed = np.zeros_like(lo)
     seed[0, :], seed[-1, :], seed[:, 0], seed[:, -1] = lo[0, :], lo[-1, :], lo[:, 0], lo[:, -1]
-    big = lo & out_lo & wb.all(axis=(1, 3))
+    # enclosed areas count only when pure paper white (255) throughout: light image areas never are
+    big = lo & out_lo & pure[:h * f, :w * f].reshape(h, f, w, f).all(axis=(1, 3))
     big = ~dilate(~big, PAPER_BIG_R)            # erosion: only areas holding a full square
     reach = (seed | big) & lo
     for _ in range(4000):
@@ -205,7 +211,7 @@ def paper_mask(white_full, slots_page):
 
 def analyse_page(rgb, slots_page, n_slots):
     white_full = np.all(rgb > WHITE, axis=2)
-    paper = paper_mask(white_full, slots_page)
+    paper = paper_mask(rgb, slots_page)
     nin, nout = max(1, round(IN_MM * PX_PER_MM)), max(1, round(OUT_MM * PX_PER_MM))
     margin = nout + 4
     H, W = slots_page.shape
