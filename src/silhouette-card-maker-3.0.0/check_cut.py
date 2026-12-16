@@ -7,6 +7,7 @@ follow the page exactly like --show_outline would, back pages with their recto/v
 
 Per card slot it also reports:
   - empty      : nothing printed in the slot
+  (white paper = white pixels connected to the page background, not white parts of the card image)
   - white_in   : share of white paper just inside the cut line (0 to 0.6 mm): visible white on the
                  cut card (missing bleed, corners not extended, image too small) - or a white-border card
   - white_len_mm / white_depth_mm : length of cut line with white paper right inside it, and how deep
@@ -171,8 +172,40 @@ def dilate(mask, px):
     return out
 
 
+PAPER_LO = 4              # paper connectivity worked out at 300/4 = 75 ppi
+PAPER_BIG_R = 2           # enclosed white area outside the slots counted as paper if it holds a
+                          # (2r+1) x (2r+1) low-res square, i.e. about 1.7 mm
+
+
+def paper_mask(white_full, slots_page):
+    """Bare paper: white connected to the page border, or to a large white area outside every slot.
+    White parts of card images (highlights, white text), even when they run into the bleed, are cut
+    off from the paper by the image around them and are left out.
+    Connectivity is computed at low resolution (any white in a 4x4 block), with numpy only."""
+    H, W = white_full.shape
+    f = PAPER_LO
+    h, w = H // f, W // f
+    wb = white_full[:h * f, :w * f].reshape(h, f, w, f)
+    lo = wb.any(axis=(1, 3))
+    out_lo = (slots_page[:h * f, :w * f] < 0).reshape(h, f, w, f).all(axis=(1, 3))
+    seed = np.zeros_like(lo)
+    seed[0, :], seed[-1, :], seed[:, 0], seed[:, -1] = lo[0, :], lo[-1, :], lo[:, 0], lo[:, -1]
+    big = lo & out_lo & wb.all(axis=(1, 3))
+    big = ~dilate(~big, PAPER_BIG_R)            # erosion: only areas holding a full square
+    reach = (seed | big) & lo
+    for _ in range(4000):
+        grown = dilate(reach, 1) & lo
+        if np.array_equal(grown, reach):
+            break
+        reach = grown
+    full = np.zeros_like(white_full)
+    full[:h * f, :w * f] = np.repeat(np.repeat(dilate(reach, 1), f, axis=0), f, axis=1)
+    return white_full & full
+
+
 def analyse_page(rgb, slots_page, n_slots):
     white_full = np.all(rgb > WHITE, axis=2)
+    paper = paper_mask(white_full, slots_page)
     nin, nout = max(1, round(IN_MM * PX_PER_MM)), max(1, round(OUT_MM * PX_PER_MM))
     margin = nout + 4
     H, W = slots_page.shape
@@ -186,7 +219,8 @@ def analyse_page(rgb, slots_page, n_slots):
         y0, y1 = max(0, ys.min() - margin), min(H, ys.max() + margin + 1)
         x0, x1 = max(0, xs.min() - margin), min(W, xs.max() + margin + 1)
         sub = slots_page[y0:y1, x0:x1]
-        white = white_full[y0:y1, x0:x1]
+        white_raw = white_full[y0:y1, x0:x1]
+        white = paper[y0:y1, x0:x1]               # bare paper only
         inside = sub == s
         outside = ~inside
         grow_out = dilate(outside, nin)          # pixels within IN_MM of the outside
@@ -195,7 +229,7 @@ def analyse_page(rgb, slots_page, n_slots):
         edge = outside & dilate(inside, 1)       # drawn just outside the cut line (1 px)
         edge_all[y0:y1, x0:x1] |= edge
         core = inside & ~grow_out
-        empty = bool(core.any() and white[core].mean() > 0.97)
+        empty = bool(core.any() and white_raw[core].mean() > 0.97)
         w_in = float(white[ring_in].mean()) if ring_in.any() else 0.0
         w_out = float(white[ring_out].mean()) if ring_out.any() else 0.0
         # White paper inside the cut: length of cut line with white right at it, and how deep it goes

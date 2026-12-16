@@ -13400,7 +13400,7 @@ function CutChecker({ calibration, pythonPath, addLog, lang = 'en', expected }: 
     for (const s of p.slots || []) {
       if (s.empty) continue;
       const len = Number(s.white_len_mm || 0), depth = Number(s.white_depth_mm || 0);
-      if (len >= 1 && depth > 0) {
+      if (len >= 1 && depth >= 0.15) {   // 1 px (0.08 mm) = antialiasing of the image edge, ignored
         // Up to 0.2 mm: within the cutter's own tolerance, shown as information
         issues.push({ page: p.page, level: depth > 0.2 ? 'warn' : 'info', text: tr(depth > 0.2 ? 'cut.whiteIn' : 'cut.whiteInThin', { n: s.n, len: len.toFixed(0), depth: depth.toFixed(2) }) });
       } else if (s.white_out > 0.1) issues.push({ page: p.page, level: 'info', text: tr('cut.whiteOut', { n: s.n, pct: (s.white_out * 100).toFixed(0) }) });
