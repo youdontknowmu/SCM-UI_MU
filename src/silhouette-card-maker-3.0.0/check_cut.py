@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 import pypdfium2 as pdfium
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -264,11 +264,32 @@ def analyse_page(rgb, slots_page, n_slots):
     return result, edge_all, bad_in
 
 
-def overlay(rgb, edge, bad_in, out_path):
+def flagged(slot):
+    """Same rule as the UI: white paper inside the cut on >= 1 mm of line, >= 0.15 mm deep."""
+    return (not slot['empty']) and slot.get('white_len_mm', 0) >= 1 and slot.get('white_depth_mm', 0) >= 0.15
+
+
+def overlay(rgb, edge, bad_in, out_path, slots=()):
     img = rgb.copy()
     img[edge] = (255, 0, 255)                 # cut line, drawn just outside it: magenta
     img[bad_in] = (255, 40, 40)               # white paper inside the cut: red (on top)
-    Image.fromarray(img).save(out_path, quality=88)
+    im = Image.fromarray(img)
+    draw = ImageDraw.Draw(im)
+    try:
+        font = ImageFont.truetype(str(HERE / 'assets' / 'arial.ttf'), 110)
+    except Exception:
+        font = ImageFont.load_default()
+    for sl in slots:
+        x0, y0, x1, y1 = sl['box']
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        bad = flagged(sl)
+        if bad:                               # flagged card: thick orange frame inside the cut
+            draw.rectangle([x0 + 12, y0 + 12, x1 - 12, y1 - 12], outline=(255, 150, 0), width=14)
+        r = 95
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 150, 0) if bad else (0, 0, 0),
+                     outline=(255, 255, 255), width=8)
+        draw.text((cx, cy), str(sl['n']), fill=(255, 255, 255), font=font, anchor='mm')
+    im.save(out_path, quality=88)
 
 
 # ------------------------------------------------------------------ main
@@ -367,11 +388,11 @@ def main():
         sp = warp_slots(slots, R, t, rgb.shape[:2])
         slots_res, edge, bad_in = analyse_page(rgb, sp, n_slots)
         img_name = f'page{p + 1}.jpg'
-        overlay(rgb, edge, bad_in, out / img_name)
-        # reading order: top to bottom, then left to right
+        # reading order on the page image: top to bottom, then left to right (numbers are drawn on it)
         slots_res.sort(key=lambda s: (round(s['box'][1] / 60), s['box'][0]))
         for i, s in enumerate(slots_res):
             s['n'] = i + 1
+        overlay(rgb, edge, bad_in, out / img_name, slots_res)
         entry.update({
             'image': img_name, 'residual_px': round(res, 2),
             'shift_mm': [round(float(t[0]) / PX_PER_MM, 2), round(float(t[1]) / PX_PER_MM, 2)],
