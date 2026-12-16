@@ -46,6 +46,8 @@ WHITE = 240                       # empty slot test: every channel above this
 PAPER = 250                       # bare paper: every channel at least this (paper renders at 255;
                                   # 250 leaves room for JPEG ringing next to the image edge)
 IN_MM, OUT_MM = 0.6, 0.5          # rings checked inside / outside the cut line
+SIDE_MIN = 0.5                    # white on at least half of a side = preparation fault
+CORNER_MM = 4.0                   # rounded corners left out of the per-side measure
 CACHE_VERSION = 1
 
 
@@ -254,19 +256,55 @@ def analyse_page(rgb, slots_page, n_slots):
                     break
         if not empty:
             bad_in[y0:y1, x0:x1] |= ring_in & white
+        # Per side (straight parts only, corners left out): share of the side with white paper,
+        # and how deep it goes while it still covers SIDE_MIN of the side.
+        sides = []
+        if not empty and white_len_mm >= 1.0:
+            iy, ix = np.nonzero(inside)
+            by0, by1, bx0, bx1 = iy.min(), iy.max(), ix.min(), ix.max()
+            corner = round(CORNER_MM * PX_PER_MM)
+            yy, xx = np.mgrid[0:sub.shape[0], 0:sub.shape[1]]
+            d = {'top': yy - by0, 'bottom': by1 - yy, 'left': xx - bx0, 'right': bx1 - xx}
+            along = {'top': (xx > bx0 + corner) & (xx < bx1 - corner), 'bottom': (xx > bx0 + corner) & (xx < bx1 - corner),
+                     'left': (yy > by0 + corner) & (yy < by1 - corner), 'right': (yy > by0 + corner) & (yy < by1 - corner)}
+            for name in ('top', 'bottom', 'left', 'right'):
+                near = inside & along[name] & (d[name] <= nin + 2)
+                if not near.any():
+                    continue
+                depth, frac2 = 0, 0.0
+                prev = dilate(outside, 0)
+                for k in range(1, nin + 1):
+                    cur = dilate(outside, k)
+                    band = near & cur & ~prev
+                    prev = cur
+                    if not band.any():
+                        break
+                    frac = float((band & white).sum()) / float(band.sum())
+                    if k == 2:
+                        frac2 = frac              # 2nd pixel row: clear of image-edge antialiasing
+                    if frac >= SIDE_MIN and depth == k - 1:
+                        depth = k
+                    elif k >= 2:
+                        break
+                if frac2 > 0.02:
+                    sides.append({'side': name, 'pct': round(frac2 * 100), 'depth_mm': round(depth / PX_PER_MM, 2)})
         result.append({
             'slot': s, 'empty': empty,
             'white_in': round(w_in, 4), 'white_out': round(w_out, 4),
             'white_len_mm': round(white_len_mm, 1) if not empty else 0.0,
             'white_depth_mm': round(depth_px / PX_PER_MM, 2) if not empty else 0.0,
+            'white_sides': sides,
             'box': [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
         })
     return result, edge_all, bad_in
 
 
 def flagged(slot):
-    """Same rule as the UI: white paper inside the cut on >= 1 mm of line, >= 0.15 mm deep."""
-    return (not slot['empty']) and slot.get('white_len_mm', 0) >= 1 and slot.get('white_depth_mm', 0) >= 0.15
+    """Same rule as the UI: a side with white paper on >= SIDE_MIN of its length, >= 0.15 mm deep.
+    A real preparation fault (missing bleed, image too small or shifted) runs along a straight side;
+    white on a small part of a side is the card image itself (light art, highlights)."""
+    return (not slot['empty']) and any(sd['pct'] >= SIDE_MIN * 100 and sd['depth_mm'] >= 0.15
+                                       for sd in slot.get('white_sides', []))
 
 
 def overlay(rgb, edge, bad_in, out_path, slots=()):
