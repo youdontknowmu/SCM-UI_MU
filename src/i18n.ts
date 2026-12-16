@@ -11,6 +11,7 @@ const en: Dict = {
   'common.continue': 'Continue',
   'common.confirm': 'Confirm',
 
+  'upscale.noZone': 'The Zone upscale engine was not found (upscayl-bin and its two models ship with SCMUI).\n\nReinstall SCMUI to restore it. In development, run "npm run fetch-upscayl" first.',
   'upscale.noUpscayl': 'Upscayl was not found on this computer.\n\nWithout it, "upscale" only enlarges the image (plain resize, no AI): the file gets bigger but the card looks the same, and the before/after slider shows no difference.\n\nInstall Upscayl (upscayl.org, default install folder) and restart SCMUI for a real AI upscale.\n\nEnlarge anyway without AI?',
 
   'warn.title': 'Some images may not suit these settings',
@@ -65,6 +66,7 @@ const fr: Dict = {
   'common.continue': 'Continuer',
   'common.confirm': 'Confirmer',
 
+  'upscale.noZone': "Le moteur de Zone upscale est introuvable (upscayl-bin et ses deux modèles sont livrés avec SCMUI).\n\nRéinstallez SCMUI pour le rétablir. En développement, lancez d'abord « npm run fetch-upscayl ».",
   'upscale.noUpscayl': "Upscayl est introuvable sur cet ordinateur.\n\nSans lui, l'« upscale » ne fait qu'agrandir l'image (simple redimensionnement, sans IA) : le fichier grossit mais la carte reste identique, et le curseur avant/après ne montre aucune différence.\n\nInstallez Upscayl (upscayl.org, dossier d'installation par défaut) puis relancez SCMUI pour un vrai upscale IA.\n\nAgrandir quand même sans IA ?",
 
   'warn.title': 'Certaines images ne conviennent peut-être pas à ces réglages',

@@ -16,3 +16,6 @@ scratch/
 temp_release_*/
 temp-uploads/
 .trash/
+
+# Upscayl engine, downloaded by `npm run fetch-upscayl` (bundled in the installer)
+/upscayl/

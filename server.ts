@@ -210,11 +210,25 @@ async function startServer() {
     binPath: string;
     modelsDir: string;
     models: string[];
+    bundled?: boolean;
     gpu?: GpuVramInfo;
   }
 
-  const findUpscayl = (): UpscaylInfo => {
+  // Upscayl engine. The copy bundled with SCMUI (resources/upscayl: upscayl-bin + the models used by
+  // Zone upscale, fetched by scripts/fetch-upscayl.mjs) comes first; a full Upscayl install is used
+  // for the other models. With a model name, returns the first install that has that model.
+  const bundledUpscaylDirs = (): string[] => {
+    const appRoot = baseAppPath.includes('app.asar') ? baseAppPath.substring(0, baseAppPath.indexOf('app.asar')) : baseAppPath;
+    return [
+      path.join(appRoot, 'upscayl'),
+      ...((process as any).resourcesPath ? [path.join((process as any).resourcesPath, 'upscayl')] : []),
+      path.join(process.cwd(), 'upscayl'),
+    ];
+  };
+
+  const findUpscayl = (model?: string): UpscaylInfo => {
     const candidateDirs = [
+      ...bundledUpscaylDirs(),
       'C:\\Program Files\\Upscayl\\resources',
       'C:\\Program Files (x86)\\Upscayl\\resources',
       path.join(process.env.LOCALAPPDATA || '', 'Programs', 'upscayl', 'resources'),
@@ -227,34 +241,52 @@ async function startServer() {
       path.join(process.env.HOME || '', '.local', 'share', 'upscayl', 'resources'),
       '/var/lib/flatpak/app/org.upscayl.Upscayl/current/active/files/resources'
     ];
-
+    const bundled = new Set(bundledUpscaylDirs());
+    const found: UpscaylInfo[] = [];
     for (const base of candidateDirs) {
       const bin = path.join(base, 'bin', process.platform === 'win32' ? 'upscayl-bin.exe' : 'upscayl-bin');
       const models = path.join(base, 'models');
-      if (fs.existsSync(bin) && fs.existsSync(models)) {
-        let modelFiles: string[] = [];
-        try {
-          modelFiles = fs.readdirSync(models)
-            .filter(f => f.endsWith('.param'))
-            .map(f => f.replace('.param', ''));
-        } catch (_) {}
-        return {
-          available: true,
-          binPath: bin,
-          modelsDir: models,
-          models: modelFiles.length > 0 ? modelFiles : [
-            'high-fidelity-4x',
-            'digital-art-4x',
-            'ultrasharp-4x',
-            'remacri-4x',
-            'ultramix-balanced-4x',
-            'upscayl-standard-4x',
-            'upscayl-lite-4x'
-          ]
-        };
-      }
+      if (!fs.existsSync(bin) || !fs.existsSync(models)) continue;
+      let modelFiles: string[] = [];
+      try {
+        modelFiles = fs.readdirSync(models).filter(f => f.endsWith('.param')).map(f => f.replace('.param', ''));
+      } catch (_) {}
+      const info: UpscaylInfo = { available: true, binPath: bin, modelsDir: models, models: modelFiles, bundled: bundled.has(base) };
+      if (!model || modelFiles.includes(model)) return info;
+      found.push(info);
+    }
+    if (found.length) {
+      // asked model missing everywhere: report the first install (the caller will get a clear error)
+      return found[0];
     }
     return { available: false, binPath: '', modelsDir: '', models: [] };
+  };
+
+  // UI model names -> Upscayl model files
+  const mapUpscaylModel = (model: string): string => {
+    const m = model || 'high-fidelity-4x';
+    if (m.includes('digital') || m === 'digital_art') return 'digital-art-4x';
+    if (m.includes('remacri')) return 'remacri-4x';
+    if (m.includes('ultrasharp')) return 'ultrasharp-4x';
+    if (m.includes('ultramix')) return 'ultramix-balanced-4x';
+    if (m.includes('lite')) return 'upscayl-lite-4x';
+    if (m.includes('standard') || m.includes('realesrgan')) return 'upscayl-standard-4x';
+    if (m.includes('high-fidelity') || m.includes('card_fidelity')) return 'high-fidelity-4x';
+    return m;
+  };
+
+  // All models available across the bundled copy and an Upscayl install (for the UI)
+  const allUpscaylModels = (): string[] => {
+    const set = new Set<string>();
+    for (const base of [...bundledUpscaylDirs(),
+      'C:\\Program Files\\Upscayl\\resources', 'C:\\Program Files (x86)\\Upscayl\\resources',
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'upscayl', 'resources'),
+      ...(process.env.UPSCAYL_RESOURCES ? [process.env.UPSCAYL_RESOURCES] : [])]) {
+      try {
+        for (const f of fs.readdirSync(path.join(base, 'models'))) if (f.endsWith('.param')) set.add(f.replace('.param', ''));
+      } catch (_) {}
+    }
+    return [...set];
   };
 
   interface UpscaleOptions {
@@ -452,7 +484,7 @@ async function startServer() {
       const tta = !!opts.tta;
       const maxDimension = Number(opts.maxDimension) || 4096;
 
-      const upscayl = findUpscayl();
+      const upscayl = findUpscayl(mapUpscaylModel(model));
       if (upscayl.available) {
         let upscaylModel = 'high-fidelity-4x';
         if (model.includes('digital') || model === 'digital_art') upscaylModel = 'digital-art-4x';
@@ -574,7 +606,7 @@ except Exception:
         ? { scaleFactor: optionsOrScale }
         : (optionsOrScale || { scaleFactor: 2 });
 
-      const upscayl = findUpscayl();
+      const upscayl = findUpscayl(mapUpscaylModel(opts.model || 'high-fidelity-4x'));
       if (upscayl.available) {
         const tempOutDir = path.join(os.tmpdir(), `upscayl_batch_${Date.now()}_${Math.random().toString(36).substring(7)}`);
         fs.mkdirSync(tempOutDir, { recursive: true });
@@ -883,7 +915,7 @@ except Exception:
 
         // SCM-UI_MU helper scripts that live next to SCM's own (offset detection)
         try {
-          for (const f of ['detect_offset.py', 'offset_backs.py', 'check_cut.py']) {
+          for (const f of ['detect_offset.py', 'offset_backs.py', 'check_cut.py', 'zone_upscale.py']) {
             const src = path.join(sourceToUse, f);
             const dst = path.join(scmPath, f);
             if (!fs.existsSync(src)) continue;
@@ -8465,7 +8497,10 @@ fi
   app.get("/api/upscayl/status", (req, res) => {
     const upscayl = findUpscayl();
     const gpu = getGpuInfo();
-    res.json({ ...upscayl, gpu });
+    const models = allUpscaylModels();
+    const zone = findUpscayl('ultrasharp-4x');
+    const zoneReady = zone.available && zone.models.includes('ultrasharp-4x') && zone.models.includes('ultramix-balanced-4x');
+    res.json({ ...upscayl, models, zoneAvailable: zoneReady, gpu });
   });
 
   app.post("/api/upscale", async (req, res) => {
@@ -8591,6 +8626,86 @@ fi
         tileSize: Number(tileSize) || 0,
         workers: Number(workers) || 1
       };
+
+      // ---- Zone upscale: OCR text zones + UltraSharp on text, UltraMix detail on the art (zone_upscale.py)
+      if (String(model) === 'zone') {
+        const total = targetPaths.length;
+        const fail = (message: string) => {
+          if (pingInterval) clearInterval(pingInterval);
+          if (isStream) { sendEvent('error', { message }); return res.end(); }
+          return res.status(500).json({ success: false, message });
+        };
+        const zone = findUpscayl('ultrasharp-4x');
+        if (!zone.available || !zone.models.includes('ultrasharp-4x') || !zone.models.includes('ultramix-balanced-4x')) {
+          return fail('Zone upscale engine not found (upscayl-bin with ultrasharp-4x and ultramix-balanced-4x). Reinstall SCMUI, or run "npm run fetch-upscayl" in development.');
+        }
+        const py = resolvePythonExecutable(req.body?.pythonPath);
+        if (!py) return fail('Python interpreter not found');
+        sendEvent('start', { total, model: 'zone', scaleFactor: 0, engine: 'zone', workers: 1 });
+
+        const runCmd = (args: string[], timeoutMs: number) => new Promise<{ code: number; out: string }>((resolve) => {
+          const c = spawn(py, args, { cwd: scmPath });
+          let out = '';
+          const t = setTimeout(() => { try { c.kill(); } catch (_) {} }, timeoutMs);
+          c.stdout.on('data', (d: Buffer) => { out += d.toString(); });
+          c.stderr.on('data', (d: Buffer) => { out += d.toString(); });
+          c.on('close', (code: number) => { clearTimeout(t); resolve({ code: code ?? -1, out }); });
+          c.on('error', (e: any) => { clearTimeout(t); resolve({ code: -1, out: e.message }); });
+        });
+        // Python components (first use only): OpenCV + RapidOCR (ONNX Runtime)
+        const check = await runCmd(['-c', 'import cv2, rapidocr_onnxruntime'], 120000);
+        if (check.code !== 0) {
+          sendEvent('progress', { current: 0, total, status: 'upscaling', message: 'Installing Zone upscale components (first time only, 1-3 min)...' });
+          const inst = await runCmd(['-m', 'pip', 'install', '--disable-pip-version-check', 'rapidocr-onnxruntime'], 1200000);
+          const again = inst.code === 0 ? await runCmd(['-c', 'import cv2, rapidocr_onnxruntime'], 120000) : inst;
+          if (again.code !== 0) return fail(`Could not install the Zone upscale components: ${again.out.trim().split('\n').slice(-3).join(' ')}`);
+        }
+
+        // Always start from the original image (re-upscaling never compounds)
+        for (const p of targetPaths) {
+          saveOriginalBackup(p);
+          const orig = getOriginalPath(p);
+          try { if (fs.existsSync(orig) && fs.statSync(orig).size > 0) fs.copyFileSync(orig, p); } catch (_) {}
+        }
+
+        let count = 0, completed = 0;
+        const errors: string[] = [];
+        const child = spawn(py, ['-u', 'zone_upscale.py', ...targetPaths, '--bin', zone.binPath, '--models', zone.modelsDir], { cwd: scmPath });
+        res.on('close', () => { if (clientDisconnected) { try { child.kill(); } catch (_) {} } });
+        let buf = '', stderr = '', fatal = '';
+        child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+        child.stdout.on('data', (d: Buffer) => {
+          buf += d.toString();
+          let i: number;
+          while ((i = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, i).trim();
+            buf = buf.slice(i + 1);
+            if (!line.startsWith('{')) continue;
+            let r: any;
+            try { r = JSON.parse(line); } catch (_) { continue; }
+            if (r.fatal) { fatal = r.error; continue; }
+            const cardName = r.file ? path.basename(r.file) : '';
+            if (r.event === 'start') {
+              sendEvent('progress', { current: completed, total, cardName, workerId: 1, status: 'upscaling', message: `Zone upscale: ${cardName}...` });
+              continue;
+            }
+            completed++;
+            if (r.ok) count++;
+            else errors.push(`${cardName}: ${r.error}`);
+            console.log(r.ok ? `[Zone upscale] ${cardName} ${r.from ? r.from.join('x') + ' -> ' : ''}${r.size?.join('x')}${r.text_boxes !== undefined ? `, ${r.text_boxes} text zones` : ''}${r.seconds ? `, ${r.seconds}s` : ''}${r.skipped ? ` (${r.skipped})` : ''}`
+                                  : `[Zone upscale] ${cardName} failed: ${r.error}`);
+            sendEvent('progress', { current: completed, total, cardName, workerId: 1, status: 'completed', message: r.ok ? `Upscaled ${cardName} (${completed}/${total})` : `Failed ${cardName}` });
+          }
+        });
+        const code: number = await new Promise(resolve => child.on('close', (c: number) => resolve(c ?? -1)));
+        if (fatal || (code !== 0 && completed === 0)) {
+          return fail(fatal || `Zone upscale failed: ${stderr.trim().split('\n').slice(-3).join(' ')}`);
+        }
+        if (pingInterval) clearInterval(pingInterval);
+        const result = { success: true, count, total, engine: 'zone', aiCount: count, fallbackCount: 0, model: 'zone', errors };
+        if (isStream) { sendEvent('done', result); return res.end(); }
+        return res.json(result);
+      }
 
       const upscayl = findUpscayl();
       

@@ -2,6 +2,15 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.7 — 16/12/2026
+
+### Zone upscale, livré de série
+- **Moteur Upscayl inclus** : `upscayl-bin` (Vulkan, toute carte graphique) et les modèles `ultrasharp-4x` et `ultramix-balanced-4x` sont livrés avec SCMUI (dossier `resources/upscayl`), plus besoin d'installer Upscayl. Ces deux modèles sont exactement 4x-UltraSharp et 4x-UltraMix_Balanced (poids comparés couche par couche avec les `.pth`, sortie d'`upscayl-bin` comparée à un calcul de référence : écart moyen < 1/255).
+- **Nouveau choix « Zone upscale », par défaut** : reprise du script `upscale.py` (pipeline_upscale_mu) sans PyTorch, avec le preset retenu. Zones de texte détectées par OCR et agrandies avec UltraSharp ; illustration en Lanczos (formes et couleurs fidèles) plus le détail fin d'UltraMix Balanced (art-mix 0, art-detail 1) ; accentuation de la luminance 0,6 dans le texte ; sortie 1200 dpi. Les proportions de l'image sont conservées (cartes avec bleed), les coins transparents Scryfall aussi ; repart toujours de l'image originale ; réglages inscrits dans le PNG. Traitement par lot (un seul chargement de l'OCR).
+- Les composants Python nécessaires (RapidOCR, OpenCV) s'installent automatiquement au premier Zone upscale (1 à 3 min, une seule fois).
+- Les autres modèles de la liste restent disponibles avec une installation complète d'Upscayl ; sinon, une note l'indique sous la liste.
+- Développement : `npm run fetch-upscayl` télécharge le moteur dans `./upscayl` (versions figées) ; la construction Windows le fait automatiquement.
+
 ## 3.0.12-mu.6 — 16/12/2026
 
 ### Interface : le workflow à l'écran

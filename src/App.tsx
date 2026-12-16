@@ -93,7 +93,8 @@ export interface GpuVramInfo {
 
 export interface UpscaleConfig {
   scaleFactor: 2 | 3 | 4;
-  model: 'high-fidelity-4x' | 'digital-art-4x' | 'ultrasharp-4x' | 'remacri-4x' | 'ultramix-balanced-4x' | 'upscayl-standard-4x' | 'upscayl-lite-4x';
+  model: 'zone' | 'high-fidelity-4x' | 'digital-art-4x' | 'ultrasharp-4x' | 'remacri-4x' | 'ultramix-balanced-4x' | 'upscayl-standard-4x' | 'upscayl-lite-4x';
+  zoneDefaultApplied?: boolean;
   tta: boolean;
   scope: 'all' | 'front' | 'back' | 'double_sided' | 'selected';
   maxDimension: number;
@@ -148,7 +149,8 @@ export interface UpdateCheckResponse {
 
 export const defaultUpscaleConfig: UpscaleConfig = {
   scaleFactor: 2,
-  model: 'high-fidelity-4x',
+  model: 'zone',
+  zoneDefaultApplied: true,
   tta: false,
   scope: 'all',
   maxDimension: 4096,
@@ -2700,12 +2702,17 @@ export default function App() {
   const [backConflictData, setBackConflictData] = useState<{ items: string[], destination: 'project' | 'library', source: 'library' | 'project' | 'plugins', conflictResolution?: 'check' | 'keep' | 'replace' | 'keep_both' } | null>(null);
   const [fetchConflictData, setFetchConflictData] = useState<{ tempDirId: string, collisions: string[], resolutions: Record<string, 'replace' | 'skip'> } | null>(null);
 
-  const [upscaylStatus, setUpscaylStatus] = useState<{ available: boolean; binPath: string; models: string[]; gpu?: GpuVramInfo } | null>(null);
+  const [upscaylStatus, setUpscaylStatus] = useState<{ available: boolean; binPath: string; models: string[]; zoneAvailable?: boolean; bundled?: boolean; gpu?: GpuVramInfo } | null>(null);
 
   const [upscaleConfig, setUpscaleConfig] = useState<UpscaleConfig>(() => {
     try {
       const saved = localStorage.getItem('scm_upscale_config');
-      if (saved) return { ...defaultUpscaleConfig, ...JSON.parse(saved) };
+      if (saved) {
+        const cfg = { ...defaultUpscaleConfig, ...JSON.parse(saved) };
+        // Zone upscale becomes the default once, for configs saved before it existed
+        if (!cfg.zoneDefaultApplied) { cfg.model = 'zone'; cfg.zoneDefaultApplied = true; }
+        return cfg;
+      }
     } catch (e) { }
     return defaultUpscaleConfig;
   });
@@ -2738,7 +2745,13 @@ export default function App() {
     try {
       const st = await fetch('/api/upscayl/status').then(r => r.json());
       setUpscaylStatus(st);
-      if (st && st.available === false && !window.confirm(tr('upscale.noUpscayl'))) {
+      if (st && (customConfig?.model ?? upscaleConfig.model) === 'zone') {
+        if (!st.zoneAvailable) {
+          window.alert(tr('upscale.noZone'));
+          addLog('[Upscale] Canceled: Zone upscale engine not found.');
+          return;
+        }
+      } else if (st && st.available === false && !window.confirm(tr('upscale.noUpscayl'))) {
         addLog('[Upscale] Canceled: Upscayl not found.');
         return;
       }
@@ -2751,8 +2764,13 @@ export default function App() {
       const cfg = { ...upscaleConfig, ...(customConfig || {}) };
       const label = allInView ? 'all deck / view cards' : `${identities?.length || 1} card${(identities?.length || 1) === 1 ? '' : 's'}`;
       const estimatedTotal = identities ? identities.length : 1;
-      setTaskProgress({ current: 0, total: estimatedTotal, message: `Starting Upscayl AI (${cfg.scaleFactor}x HD) for ${label}...` });
-      addLog(`[Action: Upscayl AI] Initiating ${cfg.scaleFactor}x super-resolution upscaling (Model: ${cfg.model}${cfg.tta ? ', TTA Mode' : ''}) for ${label}...`);
+      if (cfg.model === 'zone') {
+        setTaskProgress({ current: 0, total: estimatedTotal, message: `Starting Zone upscale (1200 dpi) for ${label}...` });
+        addLog(`[Action: Zone upscale] Text zones with UltraSharp, art detail with UltraMix Balanced, 1200 dpi, for ${label}...`);
+      } else {
+        setTaskProgress({ current: 0, total: estimatedTotal, message: `Starting Upscayl AI (${cfg.scaleFactor}x HD) for ${label}...` });
+        addLog(`[Action: Upscayl AI] Initiating ${cfg.scaleFactor}x super-resolution upscaling (Model: ${cfg.model}${cfg.tta ? ', TTA Mode' : ''}) for ${label}...`);
+      }
 
       const res = await fetch('/api/upscale', {
         method: 'POST',
@@ -2836,7 +2854,10 @@ export default function App() {
       if (data && data.success) {
         const aiCount = Number(data.aiCount ?? (data.engine === 'upscayl-ai' ? data.count : 0));
         const fallbackCount = Number(data.fallbackCount ?? (data.engine === 'fallback' ? data.count : 0));
-        if (aiCount > 0) {
+        if (data.engine === 'zone') {
+          addLog(`[Action: Zone upscale] Upscaled ${data.count} card image(s) at 1200 dpi (text: UltraSharp, art detail: UltraMix Balanced).`);
+          for (const err of (data.errors || [])) addLog(`[Error: Zone upscale] ${err}`);
+        } else if (aiCount > 0) {
           addLog(`[Action: Upscayl AI] Upscaled ${aiCount} card image(s) with Upscayl (${cfg.scaleFactor}x, model ${cfg.model}).`);
         }
         if (fallbackCount > 0) {
@@ -2845,7 +2866,7 @@ export default function App() {
         if (data.total && data.count < data.total) {
           addLog(`[Error: Upscayl AI] ${data.total - data.count} card image(s) failed, see scmui-server-error.log / console.`);
         }
-        setTaskProgress({ current: data.count, total: data.total || data.count, message: `Upscaled ${data.count} card image(s) with Upscayl (${cfg.scaleFactor}x HD)!` });
+        setTaskProgress({ current: data.count, total: data.total || data.count, message: data.engine === 'zone' ? `Zone upscale: ${data.count} card image(s) at 1200 dpi!` : `Upscaled ${data.count} card image(s) with Upscayl (${cfg.scaleFactor}x HD)!` });
 
         // Invalidate image cache and clear in-memory uploaded blobs so that freshly upscaled images load immediately in the UI
         const now = Date.now();
@@ -7944,6 +7965,7 @@ export default function App() {
                                               onChange={(e) => updateUpscaleConfig({ model: e.target.value as any })}
                                               className="w-full bg-[#121318] border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white/90 appearance-none focus:outline-none focus:border-primary-500 transition-colors cursor-pointer"
                                             >
+                                              <option value="zone" className="bg-[#14151b]">Zone upscale (Cards: sharp text, natural art, 1200 dpi)</option>
                                               <option value="high-fidelity-4x" className="bg-[#14151b]">High Fidelity 4x (Cards, Text & Borders)</option>
                                               <option value="digital-art-4x" className="bg-[#14151b]">Digital Art 4x (Anime & Illustrations)</option>
                                               <option value="ultrasharp-4x" className="bg-[#14151b]">UltraSharp 4x (Maximum Crispness)</option>
@@ -7954,6 +7976,15 @@ export default function App() {
                                             </select>
                                             <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
                                           </div>
+                                          {upscaleConfig.model === 'zone' ? (
+                                            <p className="mt-1.5 text-[10px] leading-relaxed text-white/45">
+                                              Text zones (found by OCR) upscaled with UltraSharp; the illustration keeps Lanczos shapes and colours plus the fine detail of UltraMix Balanced; text sharpened. Output at 1200 dpi: the AI Scale and Parallel Workers settings do not apply. Engine bundled with SCMUI.
+                                            </p>
+                                          ) : upscaylStatus && !(upscaylStatus.models || []).includes(upscaleConfig.model) ? (
+                                            <p className="mt-1.5 text-[10px] leading-relaxed text-amber-400/80">
+                                              This model needs the full Upscayl app installed (only the Zone upscale models ship with SCMUI).
+                                            </p>
+                                          ) : null}
                                         </div>
                                       </div>
 
