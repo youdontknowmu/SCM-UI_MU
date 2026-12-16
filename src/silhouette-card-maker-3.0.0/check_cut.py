@@ -192,7 +192,7 @@ def analyse_page(rgb, slots_page, n_slots):
         grow_out = dilate(outside, nin)          # pixels within IN_MM of the outside
         ring_in = inside & grow_out
         ring_out = dilate(inside, nout) & outside & (sub < 0)
-        edge = outside & dilate(inside, 2)       # drawn just outside the cut line
+        edge = outside & dilate(inside, 1)       # drawn just outside the cut line (1 px)
         edge_all[y0:y1, x0:x1] |= edge
         core = inside & ~grow_out
         empty = bool(core.any() and white[core].mean() > 0.97)
