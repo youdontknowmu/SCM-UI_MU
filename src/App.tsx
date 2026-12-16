@@ -13399,8 +13399,11 @@ function CutChecker({ calibration, pythonPath, addLog, lang = 'en', expected }: 
     if (p.error) { issues.push({ page: p.page, level: 'warn', text: tr('cut.noMarks') }); continue; }
     for (const s of p.slots || []) {
       if (s.empty) continue;
-      if (s.white_in > 0.01) issues.push({ page: p.page, level: 'warn', text: tr('cut.whiteIn', { n: s.n, pct: (s.white_in * 100).toFixed(1) }) });
-      else if (s.white_out > 0.1) issues.push({ page: p.page, level: 'info', text: tr('cut.whiteOut', { n: s.n, pct: (s.white_out * 100).toFixed(0) }) });
+      const len = Number(s.white_len_mm || 0), depth = Number(s.white_depth_mm || 0);
+      if (len >= 1 && depth > 0) {
+        // Up to 0.2 mm: within the cutter's own tolerance, shown as information
+        issues.push({ page: p.page, level: depth > 0.2 ? 'warn' : 'info', text: tr(depth > 0.2 ? 'cut.whiteIn' : 'cut.whiteInThin', { n: s.n, len: len.toFixed(0), depth: depth.toFixed(2) }) });
+      } else if (s.white_out > 0.1) issues.push({ page: p.page, level: 'info', text: tr('cut.whiteOut', { n: s.n, pct: (s.white_out * 100).toFixed(0) }) });
     }
   }
   const emptyCount = pages.reduce((a, p) => a + (p.slots || []).filter((s: any) => s.empty).length, 0);
@@ -13435,7 +13438,7 @@ function CutChecker({ calibration, pythonPath, addLog, lang = 'en', expected }: 
         </button>
       </div>
       <p className="text-[11px] text-white/40 leading-relaxed">
-        For a PDF made with SCM: draws SCM's cut outlines (magenta, same as Show cut outlines) on every page, placed with the registration marks, back pages included. White paper inside a cut line is shown in red. Card size used: {expected.cardSize}.
+        For a PDF made with SCM: draws SCM's cut outlines (magenta, just outside the cut line, same as Show cut outlines) on every page, placed with the registration marks, back pages included. White paper inside a cut line is shown in red. Card size used: {expected.cardSize}.
       </p>
 
       {error && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-300">{error}</div>}

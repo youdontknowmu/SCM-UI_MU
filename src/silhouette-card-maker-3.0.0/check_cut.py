@@ -9,6 +9,8 @@ Per card slot it also reports:
   - empty      : nothing printed in the slot
   - white_in   : share of white paper just inside the cut line (0 to 0.6 mm): visible white on the
                  cut card (missing bleed, corners not extended, image too small) - or a white-border card
+  - white_len_mm / white_depth_mm : length of cut line with white paper right inside it, and how deep
+                 that white goes (in 1 px steps up to 0.6 mm, counted while >= 1 mm of line has it)
   - white_out  : share of white paper just outside the cut line (0 to 0.5 mm): no margin if the cut
                  is slightly off
 
@@ -190,17 +192,33 @@ def analyse_page(rgb, slots_page, n_slots):
         grow_out = dilate(outside, nin)          # pixels within IN_MM of the outside
         ring_in = inside & grow_out
         ring_out = dilate(inside, nout) & outside & (sub < 0)
-        edge = inside & dilate(outside, 1)
+        edge = outside & dilate(inside, 2)       # drawn just outside the cut line
         edge_all[y0:y1, x0:x1] |= edge
         core = inside & ~grow_out
         empty = bool(core.any() and white[core].mean() > 0.97)
         w_in = float(white[ring_in].mean()) if ring_in.any() else 0.0
         w_out = float(white[ring_out].mean()) if ring_out.any() else 0.0
+        # White paper inside the cut: length of cut line with white right at it, and how deep it goes
+        line_in = inside & dilate(outside, 1)    # first pixel row inside the cut line
+        white_len_mm = float((line_in & white).sum()) / PX_PER_MM
+        depth_px = 0
+        if not empty and white_len_mm >= 1.0:
+            prev = dilate(outside, 0)
+            for k in range(1, nin + 1):
+                cur = dilate(outside, k)
+                band = inside & cur & ~prev
+                prev = cur
+                if band.any() and float((band & white).sum()) / PX_PER_MM >= 1.0:   # >= 1 mm of white at this depth
+                    depth_px = k
+                else:
+                    break
         if not empty:
             bad_in[y0:y1, x0:x1] |= ring_in & white
         result.append({
             'slot': s, 'empty': empty,
             'white_in': round(w_in, 4), 'white_out': round(w_out, 4),
+            'white_len_mm': round(white_len_mm, 1) if not empty else 0.0,
+            'white_depth_mm': round(depth_px / PX_PER_MM, 2) if not empty else 0.0,
             'box': [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
         })
     return result, edge_all, bad_in
@@ -208,9 +226,8 @@ def analyse_page(rgb, slots_page, n_slots):
 
 def overlay(rgb, edge, bad_in, out_path):
     img = rgb.copy()
-    thick = dilate(edge, 2)
-    img[bad_in] = (255, 40, 40)               # white paper inside the cut: red
-    img[thick] = (255, 0, 255)                # cut line: magenta
+    img[edge] = (255, 0, 255)                 # cut line, drawn just outside it: magenta
+    img[bad_in] = (255, 40, 40)               # white paper inside the cut: red (on top)
     Image.fromarray(img).save(out_path, quality=88)
 
 
