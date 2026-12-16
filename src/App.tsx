@@ -3119,6 +3119,8 @@ export default function App() {
     localStorage.setItem('scm_cmd_options', JSON.stringify(cmdOptions));
   }, [cmdOptions]);
 
+  // Sheet count of the current project: each front takes one slot (a double-sided card is printed on
+  // the back of the same sheet, so it also takes one slot). Null when it cannot be worked out.
   // Cards per sheet for the current paper / card size / borderless settings (from SCM layouts).
   const [sheetCapacity, setSheetCapacity] = useState<{ found: boolean; perSheet?: number; paper?: string } | null>(null);
   useEffect(() => {
@@ -3134,6 +3136,27 @@ export default function App() {
       .catch(() => { if (!cancelled) setSheetCapacity(null); });
     return () => { cancelled = true; };
   }, [cmdOptions.paper_size, cmdOptions.card_size, cmdOptions.borderless]);
+
+  const sheetInfo = (() => {
+    const fronts: string[] = Array.isArray(status?.assets?.fronts) ? status.assets.fronts : [];
+    const nCards = fronts.length;
+    if (nCards === 0) return null;
+    if (cmdOptions.specialty && cmdOptions.specialty !== 'none') return null;
+    if (!sheetCapacity?.found || !sheetCapacity.perSheet) return null;
+    const dsStems = new Set((Array.isArray(status?.assets?.double_sided) ? status.assets.double_sided : [])
+      .map((d: string) => stripExt(d).toLowerCase()));
+    const nDouble = fronts.filter(f => dsStems.has(stripExt(f).toLowerCase())).length;
+    const layoutSlots = sheetCapacity.perSheet;
+    const skipped = new Set(String(cmdOptions.skip || '').split(/[\s,;]+/)
+      .map(v => parseInt(v, 10)).filter(v => Number.isInteger(v) && v >= 0 && v < layoutSlots)).size;
+    const perSheet = layoutSlots - skipped;
+    if (perSheet <= 0) return null;
+    const sheets = Math.ceil(nCards / perSheet);
+    return {
+      nCards, nDouble, perSheet, skipped, sheets, free: sheets * perSheet - nCards,
+      paperLabel: String(sheetCapacity.paper || cmdOptions.paper_size || '').toUpperCase(),
+    };
+  })();
 
   const [pythonPath, setPythonPath] = useState(() => {
     return localStorage.getItem('scm_python_path') || "";
@@ -5980,6 +6003,7 @@ export default function App() {
               : 'fetcher'}
             projectCount={Array.isArray(status?.assets?.fronts) ? status.assets.fronts.length : 0}
             savedCount={Array.isArray(status?.library?.fronts) ? status.library.fronts.length : 0}
+            sheets={sheetInfo ? { sheets: sheetInfo.sheets, free: sheetInfo.free } : null}
             onSelect={(target) => {
               setSelectedAssets(new Set());
               if (target === 'builder') { setActiveTab('builder'); return; }
@@ -6776,46 +6800,26 @@ export default function App() {
                               ? 'Cards you kept for later: add them to the current project when needed.'
                               : 'Find and download cards (MPCFill, Scryfall…), then send them to the project or keep them in Saved Cards.'}
                         </p>
-                        {assetViewMode === 'project' && (() => {
-                          // Sheet count: each front takes one slot (a double-sided card is printed on
-                          // the back of the same sheet, so it also takes one slot).
-                          const fronts: string[] = Array.isArray(status?.assets?.fronts) ? status.assets.fronts : [];
-                          const dsStems = new Set((Array.isArray(status?.assets?.double_sided) ? status.assets.double_sided : [])
-                            .map((d: string) => stripExt(d).toLowerCase()));
-                          const nCards = fronts.length;
-                          const nDouble = fronts.filter(f => dsStems.has(stripExt(f).toLowerCase())).length;
-                          if (nCards === 0) return null;
-                          if (cmdOptions.specialty && cmdOptions.specialty !== 'none') return null;
-                          if (!sheetCapacity?.found || !sheetCapacity.perSheet) return null;
-                          const layoutSlots = sheetCapacity.perSheet;
-                          const skipped = new Set(String(cmdOptions.skip || '').split(/[\s,;]+/)
-                            .map(v => parseInt(v, 10)).filter(v => Number.isInteger(v) && v >= 0 && v < layoutSlots));
-                          const perSheet = layoutSlots - skipped.size;
-                          if (perSheet <= 0) return null;
-                          const sheets = Math.ceil(nCards / perSheet);
-                          const free = sheets * perSheet - nCards;
-                          const paperLabel = String(sheetCapacity.paper || cmdOptions.paper_size || '').toUpperCase();
-                          return (
-                            <p className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
-                              <span className="text-white/70">
-                                {nCards} card{nCards > 1 ? 's' : ''}{nDouble > 0 ? ` (${nDouble} double-sided)` : ''}
+                        {assetViewMode === 'project' && sheetInfo && (
+                          <p className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+                            <span className="text-white/70">
+                              {sheetInfo.nCards} card{sheetInfo.nCards > 1 ? 's' : ''}{sheetInfo.nDouble > 0 ? ` (${sheetInfo.nDouble} double-sided)` : ''}
+                            </span>
+                            <span className="text-white/30">→</span>
+                            <span className="font-bold text-white">
+                              {sheetInfo.sheets} sheet{sheetInfo.sheets > 1 ? 's' : ''} {sheetInfo.paperLabel}
+                            </span>
+                            <span className="text-white/40">({sheetInfo.perSheet} per sheet{sheetInfo.skipped > 0 ? `, ${sheetInfo.skipped} skipped` : ''})</span>
+                            <span className="text-white/30">·</span>
+                            {sheetInfo.free === 0 ? (
+                              <span className="text-emerald-400 font-semibold">full sheets</span>
+                            ) : (
+                              <span className="text-amber-400 font-semibold">
+                                {sheetInfo.free} empty slot{sheetInfo.free > 1 ? 's' : ''} on the last sheet
                               </span>
-                              <span className="text-white/30">→</span>
-                              <span className="font-bold text-white">
-                                {sheets} sheet{sheets > 1 ? 's' : ''} {paperLabel}
-                              </span>
-                              <span className="text-white/40">({perSheet} per sheet{skipped.size > 0 ? `, ${skipped.size} skipped` : ''})</span>
-                              <span className="text-white/30">·</span>
-                              {free === 0 ? (
-                                <span className="text-emerald-400 font-semibold">full sheets</span>
-                              ) : (
-                                <span className="text-amber-400 font-semibold">
-                                  {free} empty slot{free > 1 ? 's' : ''} on the last sheet
-                                </span>
-                              )}
-                            </p>
-                          );
-                        })()}
+                            )}
+                          </p>
+                        )}
                       </div>
                       {assetViewMode === 'project' && (
                         <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
@@ -13184,69 +13188,79 @@ const AssetItem = React.memo<AssetItemProps>(_AssetItem, (prev, next) => {
 // ---------------------------------------------------------------------------
 type WorkflowStep = 'fetcher' | 'saved' | 'project' | 'builder';
 
-// Top navigation shown as the workflow: Card Fetcher -> Current Project -> PDF Builder,
-// with Saved Cards above Current Project, feeding it. Arrows light up up to the current step.
-function WorkflowNav({ step, projectCount, savedCount, onSelect }: {
+// Top navigation shown as the workflow, as a funnel: Saved Cards and Card Fetcher (the two sources,
+// stacked on the left) both feed Current Project, which goes to PDF Builder. Lines light up from the
+// current step onwards to the project; the project shows its card count, sheets and free slots.
+function WorkflowNav({ step, projectCount, savedCount, sheets, onSelect }: {
   step: WorkflowStep;
   projectCount: number;
   savedCount: number;
+  sheets: { sheets: number; free: number } | null;
   onSelect: (s: WorkflowStep) => void;
 }) {
-  const order: Record<WorkflowStep, number> = { fetcher: 0, saved: 1, project: 1, builder: 2 };
-  const pos = order[step];
-  const Pill = ({ id, n, label, count, small }: { id: WorkflowStep; n?: number; label: string; count?: number; small?: boolean }) => {
+  const atProject = step === 'project' || step === 'builder';
+  const Pill = ({ id, icon, label, count, sub }: { id: WorkflowStep; icon: React.ReactNode; label: string; count?: number; sub?: React.ReactNode }) => {
     const active = step === id;
-    const done = !active && id !== 'saved' && order[id] < pos;
+    const done = !active && ((id === 'project' && step === 'builder'));
     return (
       <button
         onClick={() => onSelect(id)}
         className={cn(
-          "flex items-center gap-2 rounded-xl border font-bold uppercase tracking-widest transition-all whitespace-nowrap",
-          small ? "px-3 py-1.5 text-[10px]" : "px-4 py-2.5 text-[11px]",
+          "flex items-center gap-2.5 rounded-xl border font-bold uppercase tracking-widest transition-all whitespace-nowrap px-4 py-2 text-[11px] text-left",
           active ? "bg-primary-600 border-primary-500 text-white shadow-lg shadow-primary-600/30"
             : done ? "bg-primary-600/10 border-primary-500/30 text-primary-300 hover:bg-primary-600/20"
-              : "bg-white/5 border-white/10 text-white/50 hover:text-white hover:bg-white/10"
+              : "bg-white/5 border-white/10 text-white/60 hover:text-white hover:bg-white/10"
         )}
       >
-        {n !== undefined && (
-          <span className={cn("w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold",
-            active ? "bg-white text-primary-600" : done ? "bg-primary-500/30 text-primary-200" : "bg-white/10 text-white/60")}>{n}</span>
-        )}
-        {label}
-        {count !== undefined && count > 0 && (
-          <span className={cn("px-1.5 py-0.5 rounded-md text-[9px] font-mono tracking-normal",
-            active ? "bg-white/20 text-white" : "bg-white/10 text-white/60")}>{count}</span>
-        )}
+        <span className={cn("shrink-0", active ? "text-white" : done ? "text-primary-300" : "text-white/40")}>{icon}</span>
+        <span className="flex flex-col gap-0.5">
+          <span className="flex items-center gap-2">
+            {label}
+            {count !== undefined && count > 0 && (
+              <span className={cn("px-1.5 py-0.5 rounded-md text-[10px] font-mono tracking-normal",
+                active ? "bg-white/20 text-white" : "bg-white/10 text-white/70")}>{count}</span>
+            )}
+          </span>
+          {sub}
+        </span>
       </button>
     );
   };
-  const Arrow = ({ lit }: { lit: boolean }) => (
-    <div className="flex items-center flex-1 min-w-[24px] max-w-[160px]">
-      <div className={cn("h-[2px] flex-1 rounded-full transition-colors", lit ? "bg-gradient-to-r from-primary-600 to-primary-400" : "bg-white/10")} />
-      <ChevronRight size={16} className={cn("-ml-1.5 shrink-0 transition-colors", lit ? "text-primary-400" : "text-white/20")} />
-    </div>
-  );
+  const lit = "rgb(129 140 248)";   // primary-400
+  const dim = "rgba(255,255,255,0.12)";
   return (
-    <div className="hidden md:block border-b border-white/5 bg-[#0f0f13]/40 px-8 pt-2 pb-3">
-      <div className="grid grid-cols-[auto_1fr_auto_1fr_auto] items-end max-w-4xl mx-auto">
-        {/* row 1: Saved Cards above Current Project, arrow pointing down into it */}
-        <div />
-        <div />
-        <div className="flex flex-col items-center">
-          <Pill id="saved" label="Saved Cards" count={savedCount} small />
-          <div className="flex flex-col items-center h-4">
-            <div className={cn("w-[2px] flex-1", step === 'saved' ? "bg-primary-400" : "bg-white/10")} />
-          </div>
-          <ChevronDown size={14} className={cn("-mt-2 mb-0.5", step === 'saved' ? "text-primary-400" : "text-white/20")} />
+    <div className="hidden md:block border-b border-white/5 bg-[#0f0f13]/40 px-8 py-3">
+      <div className="flex items-center justify-center max-w-4xl mx-auto">
+        {/* sources */}
+        <div className="flex flex-col gap-2 w-[200px]">
+          <Pill id="saved" icon={<Star size={15} />} label="Saved Cards" count={savedCount} />
+          <Pill id="fetcher" icon={<Search size={15} />} label="Card Fetcher" />
         </div>
-        <div />
-        <div />
-        {/* row 2: the main flow */}
-        <Pill id="fetcher" n={1} label="Card Fetcher" />
-        <Arrow lit={pos >= 1} />
-        <Pill id="project" n={2} label="Current Project" count={projectCount} />
-        <Arrow lit={pos >= 2} />
-        <Pill id="builder" n={3} label="PDF Builder" />
+        {/* funnel */}
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-24 h-[92px] shrink-0">
+          <path d="M0,25 C55,25 50,50 92,50" fill="none" stroke={step === 'saved' || atProject ? lit : dim} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          <path d="M0,75 C55,75 50,50 92,50" fill="none" stroke={step === 'fetcher' || atProject ? lit : dim} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <ChevronRight size={16} className="-ml-2.5 shrink-0 text-primary-400" />
+        {/* project */}
+        <Pill
+          id="project"
+          icon={<ImageIcon size={15} />}
+          label="Current Project"
+          count={projectCount}
+          sub={sheets ? (
+            <span className={cn("text-[10px] font-semibold normal-case tracking-normal",
+              step === 'project' ? "text-white/80" : sheets.free === 0 ? "text-emerald-400" : "text-amber-400")}>
+              {sheets.sheets} sheet{sheets.sheets > 1 ? 's' : ''} · {sheets.free === 0 ? 'full sheets' : `${sheets.free} slot${sheets.free > 1 ? 's' : ''} left`}
+            </span>
+          ) : undefined}
+        />
+        {/* to the builder */}
+        <div className="flex items-center w-24 shrink-0">
+          <div className={cn("h-[2px] flex-1 rounded-full transition-colors", step === 'project' || step === 'builder' ? "bg-gradient-to-r from-primary-600 to-primary-400" : "bg-white/10")} />
+          <ChevronRight size={16} className={cn("-ml-1.5 shrink-0", step === 'project' || step === 'builder' ? "text-primary-400" : "text-white/20")} />
+        </div>
+        <Pill id="builder" icon={<Layers size={15} />} label="PDF Builder" />
       </div>
     </div>
   );
