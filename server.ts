@@ -218,6 +218,8 @@ async function startServer() {
       'C:\\Program Files\\Upscayl\\resources',
       'C:\\Program Files (x86)\\Upscayl\\resources',
       path.join(process.env.LOCALAPPDATA || '', 'Programs', 'upscayl', 'resources'),
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Upscayl', 'resources'),
+      ...(process.env.UPSCAYL_RESOURCES ? [process.env.UPSCAYL_RESOURCES] : []),
       path.join(process.env.APPDATA || '', 'Programs', 'upscayl', 'resources'),
       '/Applications/Upscayl.app/Contents/Resources',
       '/usr/share/upscayl/resources',
@@ -431,7 +433,11 @@ async function startServer() {
     return "";
   };
 
-  const upscaleImageFile = async (filePath: string, optionsOrScale: number | UpscaleOptions = 2): Promise<boolean> => {
+  // Which engine actually processed each image: 'ai' = Upscayl model, 'fallback' = plain resize
+  // (no AI, no visible quality gain). Filled by upscaleImageFile when a report object is passed.
+  interface UpscaleReport { ai: number; fallback: number; }
+
+  const upscaleImageFile = async (filePath: string, optionsOrScale: number | UpscaleOptions = 2, report?: UpscaleReport): Promise<boolean> => {
     if (!fs.existsSync(filePath)) return false;
     try {
       saveOriginalBackup(filePath);
@@ -488,6 +494,7 @@ async function startServer() {
           fs.copyFileSync(tempOut, filePath);
           try { fs.unlinkSync(tempOut); } catch (_) {}
           console.log(`[Upscayl AI: ${upscaylModel}] ${path.basename(filePath)} (${scaleFactor}x HD via Vulkan GPU)`);
+          if (report) report.ai++;
           return true;
         }
       }
@@ -525,6 +532,7 @@ except Exception:
               fs.copyFileSync(tempOut, filePath);
               try { fs.unlinkSync(tempOut); } catch (_) {}
               console.log(`[Upscale: WebP PIL fallback] ${path.basename(filePath)} (${scaleFactor}x)`);
+              if (report) report.fallback++;
               return true;
             }
           } catch (_) {}
@@ -546,6 +554,7 @@ except Exception:
          image.resize({ w: targetW, h: targetH });
          await image.write(filePath as any);
          console.log(`[Upscale: fallback] ${path.basename(filePath)} (${curW}x${curH} -> ${image.width}x${image.height})`);
+         if (report) report.fallback++;
          return true;
       }
     } catch(e: any) {
@@ -8290,6 +8299,49 @@ fi
     return null;
   };
 
+  // Cards per sheet for a paper / card size / borderless combination, read from SCM's layouts
+  // (layouts.json + assets/extra_layouts/*.json), with the same alias resolution as SCM.
+  app.get("/api/layout-capacity", (req, res) => {
+    try {
+      const paper = String(req.query.paper_size || '');
+      const card = String(req.query.card_size || '');
+      const borderless = String(req.query.borderless || '') === 'true';
+      const assets = path.join(scmPath, 'assets');
+      const cfg = JSON.parse(fs.readFileSync(path.join(assets, 'layouts.json'), 'utf8'));
+      const extraDir = path.join(assets, 'extra_layouts');
+      const extraFiles = fs.existsSync(extraDir) ? fs.readdirSync(extraDir).filter(f => f.endsWith('.json')).sort() : [];
+      for (const f of extraFiles) {
+        try {
+          const extra = JSON.parse(fs.readFileSync(path.join(extraDir, f), 'utf8'));
+          for (const section of ['card_sizes', 'paper_sizes']) {
+            cfg[section] = { ...(cfg[section] || {}), ...(extra[section] || {}) };
+          }
+          for (const [p, cards] of Object.entries<any>(extra.layouts || {})) {
+            cfg.layouts[p] = cfg.layouts[p] || {};
+            for (const [c, variants] of Object.entries<any>(cards)) {
+              cfg.layouts[p][c] = { ...(cfg.layouts[p][c] || {}), ...variants };
+            }
+          }
+        } catch (_) {}
+      }
+      const resolveAlias = (defs: any, name: string) => {
+        for (const [canon, def] of Object.entries<any>(defs || {})) {
+          if (Array.isArray(def?.aliases) && def.aliases.includes(name)) return canon;
+        }
+        return name;
+      };
+      const cardName = resolveAlias(cfg.card_sizes, card);
+      const paperName = resolveAlias(cfg.paper_sizes, paper);
+      const layout = cfg.layouts?.[paperName]?.[cardName]?.[borderless ? 'borderless' : 'default'];
+      if (!layout || !layout.num_rows || !layout.num_cols) {
+        return res.json({ found: false, paper: paperName, card: cardName, borderless });
+      }
+      return res.json({ found: true, paper: paperName, card: cardName, borderless, perSheet: layout.num_rows * layout.num_cols });
+    } catch (e: any) {
+      return res.json({ found: false, error: e?.message || String(e) });
+    }
+  });
+
   app.get("/api/asset/has-original", (req, res) => {
     const imageUrl = req.query.url as string;
     if (!imageUrl) return res.json({ hasOriginal: false });
@@ -8515,6 +8567,7 @@ fi
       let completed = 0;
       let nextIndex = 0;
       const total = targetPaths.length;
+      const engineReport: UpscaleReport = { ai: 0, fallback: 0 };
       const activeWorkers: Record<number, { cardName: string; status: 'upscaling' | 'completed' }> = {};
 
       const runWorker = async (workerId: number) => {
@@ -8539,7 +8592,7 @@ fi
               : `Upscaling ${cardName}...`
           });
 
-          const ok = await upscaleImageFile(p, options);
+          const ok = await upscaleImageFile(p, options, engineReport);
           if (ok) count++;
           completed++;
 
@@ -8574,6 +8627,8 @@ fi
           count,
           total: targetPaths.length,
           engine: upscayl.available ? 'upscayl-ai' : 'fallback',
+          aiCount: engineReport.ai,
+          fallbackCount: engineReport.fallback,
           model: options.model
         });
         return res.end();
@@ -8584,6 +8639,8 @@ fi
         count, 
         total: targetPaths.length, 
         engine: upscayl.available ? 'upscayl-ai' : 'fallback',
+        aiCount: engineReport.ai,
+        fallbackCount: engineReport.fallback,
         model: options.model
       });
     } catch(e: any) {

@@ -2,6 +2,15 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.5 — 16/12/2026
+
+### Nouveautés
+- **Compteur de feuilles** dans l'onglet Project : nombre de cartes (dont doubles faces), nombre de feuilles pour le format choisi et places libres sur la dernière feuille (« full sheets » quand tout est plein). Une carte double face compte pour une place. Cartes par feuille lues dans les gabarits SCM (A4 / Letter standard_mtg : 9 en borderless, 8 sinon) ; tient compte de `--skip` ; masqué pour les mises en page spéciales.
+
+### Corrections
+- **Upscale sans Upscayl** : si Upscayl n'est pas installé (ou pas dans son dossier par défaut), l'upscale n'était qu'un simple agrandissement sans IA, alors que le journal annonçait « Upscayl AI ». D'où un curseur avant/après sans différence. Désormais : demande de confirmation avant de lancer (alerte EN/FR), journal qui indique le moteur réellement utilisé (IA / sans IA / échecs) et badge « Upscayl found / not found » dans la section Upscayl AI Engine.
+- Upscayl : recherche aussi dans `%LOCALAPPDATA%\Programs\Upscayl` et dans le dossier indiqué par la variable d'environnement `UPSCAYL_RESOURCES`.
+
 ## 3.0.12-mu.4 — 15/12/2026
 
 (voir 3.0.12-mu.3 pour le détail du recadrage par image)

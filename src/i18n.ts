@@ -11,6 +11,8 @@ const en: Dict = {
   'common.continue': 'Continue',
   'common.confirm': 'Confirm',
 
+  'upscale.noUpscayl': 'Upscayl was not found on this computer.\n\nWithout it, "upscale" only enlarges the image (plain resize, no AI): the file gets bigger but the card looks the same, and the before/after slider shows no difference.\n\nInstall Upscayl (upscayl.org, default install folder) and restart SCMUI for a real AI upscale.\n\nEnlarge anyway without AI?',
+
   'warn.title': 'Some images may not suit these settings',
   'warn.flagged': '{n} image(s) flagged',
   'warn.dominant': ' · most of the batch wants: {d}',
@@ -51,6 +53,8 @@ const fr: Dict = {
   'common.cancel': 'Annuler',
   'common.continue': 'Continuer',
   'common.confirm': 'Confirmer',
+
+  'upscale.noUpscayl': "Upscayl est introuvable sur cet ordinateur.\n\nSans lui, l'« upscale » ne fait qu'agrandir l'image (simple redimensionnement, sans IA) : le fichier grossit mais la carte reste identique, et le curseur avant/après ne montre aucune différence.\n\nInstallez Upscayl (upscayl.org, dossier d'installation par défaut) puis relancez SCMUI pour un vrai upscale IA.\n\nAgrandir quand même sans IA ?",
 
   'warn.title': 'Certaines images ne conviennent peut-être pas à ces réglages',
   'warn.flagged': '{n} image(s) signalée(s)',

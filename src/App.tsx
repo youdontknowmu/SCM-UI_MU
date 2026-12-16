@@ -2732,6 +2732,17 @@ export default function App() {
   };
 
   const handleUpscale = async (identities?: string[], allInView = false, customConfig?: Partial<UpscaleConfig>) => {
+    // Without Upscayl the server only enlarges the image (plain resize, no AI): bigger file, no
+    // visible gain, and the before/after slider shows no difference. Ask before doing that.
+    try {
+      const st = await fetch('/api/upscayl/status').then(r => r.json());
+      setUpscaylStatus(st);
+      if (st && st.available === false && !window.confirm(tr('upscale.noUpscayl'))) {
+        addLog('[Upscale] Canceled: Upscayl not found.');
+        return;
+      }
+    } catch (_) { }
+
     const abortController = new AbortController();
     setActiveTaskController(abortController);
 
@@ -2822,7 +2833,17 @@ export default function App() {
       }
 
       if (data && data.success) {
-        addLog(`[Action: Upscayl AI] Successfully upscaled ${data.count} card image(s) to ${cfg.scaleFactor}x high resolution.`);
+        const aiCount = Number(data.aiCount ?? (data.engine === 'upscayl-ai' ? data.count : 0));
+        const fallbackCount = Number(data.fallbackCount ?? (data.engine === 'fallback' ? data.count : 0));
+        if (aiCount > 0) {
+          addLog(`[Action: Upscayl AI] Upscaled ${aiCount} card image(s) with Upscayl (${cfg.scaleFactor}x, model ${cfg.model}).`);
+        }
+        if (fallbackCount > 0) {
+          addLog(`[Upscale: no AI] ${fallbackCount} card image(s) only enlarged by plain resize (Upscayl not used): no quality gain.`);
+        }
+        if (data.total && data.count < data.total) {
+          addLog(`[Error: Upscayl AI] ${data.total - data.count} card image(s) failed, see scmui-server-error.log / console.`);
+        }
         setTaskProgress({ current: data.count, total: data.total || data.count, message: `Upscaled ${data.count} card image(s) with Upscayl (${cfg.scaleFactor}x HD)!` });
 
         // Invalidate image cache and clear in-memory uploaded blobs so that freshly upscaled images load immediately in the UI
@@ -3096,6 +3117,22 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('scm_cmd_options', JSON.stringify(cmdOptions));
   }, [cmdOptions]);
+
+  // Cards per sheet for the current paper / card size / borderless settings (from SCM layouts).
+  const [sheetCapacity, setSheetCapacity] = useState<{ found: boolean; perSheet?: number; paper?: string } | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams({
+      paper_size: String(cmdOptions.paper_size || ''),
+      card_size: String(cmdOptions.card_size || ''),
+      borderless: String(!!cmdOptions.borderless),
+    });
+    let cancelled = false;
+    fetch(`/api/layout-capacity?${q}`)
+      .then(r => r.json())
+      .then(d => { if (!cancelled) setSheetCapacity(d); })
+      .catch(() => { if (!cancelled) setSheetCapacity(null); });
+    return () => { cancelled = true; };
+  }, [cmdOptions.paper_size, cmdOptions.card_size, cmdOptions.borderless]);
 
   const [pythonPath, setPythonPath] = useState(() => {
     return localStorage.getItem('scm_python_path') || "";
@@ -6857,6 +6894,46 @@ export default function App() {
                               ? 'Source gallery of your card templates.'
                               : 'Manage and sync cards from community database integrations.'}
                         </p>
+                        {assetViewMode === 'project' && (() => {
+                          // Sheet count: each front takes one slot (a double-sided card is printed on
+                          // the back of the same sheet, so it also takes one slot).
+                          const fronts: string[] = Array.isArray(status?.assets?.fronts) ? status.assets.fronts : [];
+                          const dsStems = new Set((Array.isArray(status?.assets?.double_sided) ? status.assets.double_sided : [])
+                            .map((d: string) => stripExt(d).toLowerCase()));
+                          const nCards = fronts.length;
+                          const nDouble = fronts.filter(f => dsStems.has(stripExt(f).toLowerCase())).length;
+                          if (nCards === 0) return null;
+                          if (cmdOptions.specialty && cmdOptions.specialty !== 'none') return null;
+                          if (!sheetCapacity?.found || !sheetCapacity.perSheet) return null;
+                          const layoutSlots = sheetCapacity.perSheet;
+                          const skipped = new Set(String(cmdOptions.skip || '').split(/[\s,;]+/)
+                            .map(v => parseInt(v, 10)).filter(v => Number.isInteger(v) && v >= 0 && v < layoutSlots));
+                          const perSheet = layoutSlots - skipped.size;
+                          if (perSheet <= 0) return null;
+                          const sheets = Math.ceil(nCards / perSheet);
+                          const free = sheets * perSheet - nCards;
+                          const paperLabel = String(sheetCapacity.paper || cmdOptions.paper_size || '').toUpperCase();
+                          return (
+                            <p className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+                              <span className="text-white/70">
+                                {nCards} card{nCards > 1 ? 's' : ''}{nDouble > 0 ? ` (${nDouble} double-sided)` : ''}
+                              </span>
+                              <span className="text-white/30">→</span>
+                              <span className="font-bold text-white">
+                                {sheets} sheet{sheets > 1 ? 's' : ''} {paperLabel}
+                              </span>
+                              <span className="text-white/40">({perSheet} per sheet{skipped.size > 0 ? `, ${skipped.size} skipped` : ''})</span>
+                              <span className="text-white/30">·</span>
+                              {free === 0 ? (
+                                <span className="text-emerald-400 font-semibold">full sheets</span>
+                              ) : (
+                                <span className="text-amber-400 font-semibold">
+                                  {free} empty slot{free > 1 ? 's' : ''} on the last sheet
+                                </span>
+                              )}
+                            </p>
+                          );
+                        })()}
                       </div>
                       {assetViewMode === 'project' && (
                         <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
@@ -7918,6 +7995,23 @@ export default function App() {
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-3">
+                                    {upscaylStatus && (
+                                      upscaylStatus.available ? (
+                                        <span
+                                          className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-semibold uppercase tracking-wider shrink-0"
+                                          title={upscaylStatus.binPath}
+                                        >
+                                          Upscayl found
+                                        </span>
+                                      ) : (
+                                        <span
+                                          className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 font-semibold uppercase tracking-wider shrink-0"
+                                          title="Upscayl not installed (or not in its default folder): upscale is a plain resize without AI"
+                                        >
+                                          Upscayl not found
+                                        </span>
+                                      )
+                                    )}
                                     <ChevronDown
                                       size={18}
                                       className={cn("text-white/40 group-hover:text-white transition-transform duration-300", upscaleSectionExpanded && "rotate-180")}
