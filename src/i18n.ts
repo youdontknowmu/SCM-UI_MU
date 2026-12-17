@@ -12,6 +12,9 @@ const en: Dict = {
   'common.confirm': 'Confirm',
 
   'upscale.noZone': 'The Zone upscale engine was not found (upscayl-bin and its two models ship with SCMUI).\n\nReinstall SCMUI to restore it. In development, run "npm run fetch-upscayl" first.',
+  'maint.confirmTemp': 'Delete the temporary files?\n\nUploads in progress, offset and cut check results, upscale leftovers and the thumbnail cache (rebuilt when needed). Your cards and PDFs are not touched.',
+  'maint.confirmTempPdf': 'Delete the temporary files AND the generated PDFs (game/output)?\n\nYour cards are not touched, but the PDFs will have to be generated again.',
+  'maint.confirmWorkspace': 'Empty the Current Project and the Card Fetcher?\n\nAll their cards are deleted (fronts, backs, double-sided, upscale originals). Saved Cards are kept.\n\nThis cannot be undone.',
   'upscale.noUpscayl': 'Upscayl was not found on this computer.\n\nWithout it, "upscale" only enlarges the image (plain resize, no AI): the file gets bigger but the card looks the same, and the before/after slider shows no difference.\n\nInstall Upscayl (upscayl.org, default install folder) and restart SCMUI for a real AI upscale.\n\nEnlarge anyway without AI?',
 
   'warn.title': 'Some images may not suit these settings',
@@ -67,6 +70,9 @@ const fr: Dict = {
   'common.confirm': 'Confirmer',
 
   'upscale.noZone': "Le moteur de Zone upscale est introuvable (upscayl-bin et ses deux modèles sont livrés avec SCMUI).\n\nRéinstallez SCMUI pour le rétablir. En développement, lancez d'abord « npm run fetch-upscayl ».",
+  'maint.confirmTemp': "Supprimer les fichiers temporaires ?\n\nEnvois en cours, résultats des vérifications d'offset et de découpe, restes d'upscale et cache des miniatures (recréé au besoin). Vos cartes et vos PDF ne sont pas touchés.",
+  'maint.confirmTempPdf': "Supprimer les fichiers temporaires ET les PDF générés (game/output) ?\n\nVos cartes ne sont pas touchées, mais il faudra regénérer les PDF.",
+  'maint.confirmWorkspace': "Vider le projet en cours et le Card Fetcher ?\n\nToutes leurs cartes sont supprimées (recto, verso, double face, originaux d'upscale). Les cartes sauvegardées (Saved Cards) sont conservées.\n\nAction définitive.",
   'upscale.noUpscayl': "Upscayl est introuvable sur cet ordinateur.\n\nSans lui, l'« upscale » ne fait qu'agrandir l'image (simple redimensionnement, sans IA) : le fichier grossit mais la carte reste identique, et le curseur avant/après ne montre aucune différence.\n\nInstallez Upscayl (upscayl.org, dossier d'installation par défaut) puis relancez SCMUI pour un vrai upscale IA.\n\nAgrandir quand même sans IA ?",
 
   'warn.title': 'Certaines images ne conviennent peut-être pas à ces réglages',

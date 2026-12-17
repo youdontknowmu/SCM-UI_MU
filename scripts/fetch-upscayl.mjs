@@ -14,7 +14,9 @@ import { execFileSync } from 'node:child_process';
 
 const BIN_TAG = process.env.UPSCAYL_BIN_TAG || '20251207-174704';
 const MODELS_REF = process.env.UPSCAYL_MODELS_REF || 'a00d55fee90e0f9435d5eaa86e76700df8199af8';
-const MODELS = ['ultrasharp-4x', 'ultramix-balanced-4x'];
+// All the models the upscale menu offers (the two of Zone upscale first): without their files an option
+// cannot run. ~110 MB more than the two Zone models, the price of having every option work out of the box.
+const MODELS = ['ultrasharp-4x', 'ultramix-balanced-4x', 'high-fidelity-4x', 'digital-art-4x', 'remacri-4x', 'upscayl-standard-4x', 'upscayl-lite-4x'];
 const platform = process.env.UPSCAYL_PLATFORM
   || (process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux');
 

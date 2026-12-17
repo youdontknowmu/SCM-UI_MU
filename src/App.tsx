@@ -5162,6 +5162,35 @@ export default function App() {
     setTimeout(() => setTaskProgress(null), 1500);
   };
 
+  // ---- maintenance (Settings > System)
+  type Usage = { bytes: number; files: number };
+  const [maintUsage, setMaintUsage] = useState<{ temp: Usage; pdf: Usage; project: Usage; plugins: Usage } | null>(null);
+  const [maintWithPdf, setMaintWithPdf] = useState(false);
+  const [maintBusy, setMaintBusy] = useState(false);
+  const fmtBytes = (b: number) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(0)} MB` : b >= 1e3 ? `${(b / 1e3).toFixed(0)} KB` : `${b} B`;
+  const refreshMaintUsage = async () => {
+    try { setMaintUsage(await (await fetch('/api/maintenance/usage')).json()); } catch (_) {}
+  };
+  const runMaintenance = async (targets: string[], confirmKey: string) => {
+    if (!window.confirm(tr(confirmKey))) return;
+    setMaintBusy(true);
+    try {
+      const data = await (await fetch('/api/maintenance/clean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targets }) })).json();
+      addLog(`[Maintenance] ${targets.join(' + ')}: ${data.removed ?? 0} item(s) removed`);
+      if (targets.includes('project') || targets.includes('plugins')) {
+        setLocalAssets(prev => prev.filter(a => a.view === 'library'));
+        setSelectedAssets(new Set());
+        setLoadedProject(null);
+      }
+      await fetchStatus();
+    } catch (err) {
+      addLog(`[Error] Maintenance failed: ${err}`);
+    }
+    setMaintBusy(false);
+    refreshMaintUsage();
+  };
+  useEffect(() => { if (showThemeSettings && settingsTab === 'system') refreshMaintUsage(); }, [showThemeSettings, settingsTab]);
+
   const clearProject = async () => {
     setTaskProgress({ current: 1, total: 1, message: `Clearing project...` });
     addLog("[Project] Clearing project assets...");
@@ -10019,6 +10048,44 @@ export default function App() {
                         </>
                       )}
                     </button>
+                  </div>
+
+                  {/* Maintenance: temporary files, workspace */}
+                  <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] font-semibold text-white/30 uppercase tracking-widest">Maintenance</p>
+                      <button onClick={refreshMaintUsage} className="text-[10px] text-white/30 hover:text-white/70">Refresh</button>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-white/80">Temporary files</p>
+                        <p className="text-[10px] text-white/40">
+                          Uploads, offset / cut checks, upscale leftovers, thumbnail cache
+                          {maintUsage ? ` · ${fmtBytes(maintUsage.temp.bytes + (maintWithPdf ? maintUsage.pdf.bytes : 0))}` : ''}
+                        </p>
+                        <label className="mt-1 flex items-center gap-1.5 text-[10px] text-white/50 cursor-pointer">
+                          <input type="checkbox" checked={maintWithPdf} onChange={e => setMaintWithPdf(e.target.checked)} />
+                          Also generated PDFs (game/output){maintUsage ? ` · ${fmtBytes(maintUsage.pdf.bytes)}` : ''}
+                        </label>
+                      </div>
+                      <button disabled={maintBusy} onClick={() => runMaintenance(maintWithPdf ? ['temp', 'pdf'] : ['temp'], maintWithPdf ? 'maint.confirmTempPdf' : 'maint.confirmTemp')}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold disabled:opacity-40">
+                        Clean
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/5">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-white/80">Empty Current Project + Card Fetcher</p>
+                        <p className="text-[10px] text-white/40">
+                          Saved Cards are kept
+                          {maintUsage ? ` · ${maintUsage.project.files + maintUsage.plugins.files} file(s), ${fmtBytes(maintUsage.project.bytes + maintUsage.plugins.bytes)}` : ''}
+                        </p>
+                      </div>
+                      <button disabled={maintBusy} onClick={() => runMaintenance(['project', 'plugins'], 'maint.confirmWorkspace')}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-semibold disabled:opacity-40">
+                        Empty
+                      </button>
+                    </div>
                   </div>
 
                   {/* Support the creators (was in the sidebar) */}

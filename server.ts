@@ -6784,6 +6784,80 @@ fi
     });
   });
 
+  // ---------------------------------------------------------------- maintenance (Settings > System)
+  // Temporary files: uploads in progress, offset / cut check results, plain-upscale and zip leftovers in the
+  // system temp folder, thumbnail cache (rebuilt on demand). Workspace: cards of the current project and of the
+  // Card Fetcher (Library/Plugins). The saved cards (Library front/back/double_sided) are never touched.
+  const KEEP_FILES = new Set(['README.md', 'EMPTY.md', '.gitkeep', '.keep']);
+  const dirSize = (p: string): { bytes: number; files: number } => {
+    let bytes = 0, files = 0;
+    try {
+      const st = fs.statSync(p);
+      if (st.isFile()) return { bytes: st.size, files: 1 };
+      for (const f of fs.readdirSync(p)) {
+        const r = dirSize(path.join(p, f));
+        bytes += r.bytes; files += r.files;
+      }
+    } catch (_) {}
+    return { bytes, files };
+  };
+  const emptyDir = (dir: string) => {
+    let removed = 0;
+    if (!fs.existsSync(dir)) return 0;
+    for (const f of fs.readdirSync(dir)) {
+      if (KEEP_FILES.has(f)) continue;
+      try { fs.rmSync(path.join(dir, f), { recursive: true, force: true }); removed++; } catch (_) {}
+    }
+    return removed;
+  };
+  const tmpLeftovers = () => {
+    try {
+      return fs.readdirSync(os.tmpdir()).filter(f => /^(upscayl_|upscale_|scm_zip_|scmui_)/.test(f)).map(f => path.join(os.tmpdir(), f));
+    } catch (_) { return []; }
+  };
+  const maintenanceSets = () => ({
+    temp: [path.join(baseDataPath, 'temp-uploads'), path.join(scmPath, 'game', 'temp_uploads'), thumbnailCacheDir],
+    pdf: [path.join(scmPath, 'game', 'output')],
+    project: ['front', 'back', 'double_sided', '.originals'].map(d => path.join(scmPath, 'game', d)),
+    plugins: ['front', 'back', 'double_sided', '.originals', 'game'].map(d => path.join(pluginsPath, d)),
+  });
+  const usageOf = (dirs: string[], extra: string[] = []) => {
+    let bytes = 0, files = 0;
+    for (const d of dirs) {
+      if (!fs.existsSync(d)) continue;
+      for (const f of fs.readdirSync(d)) {
+        if (KEEP_FILES.has(f)) continue;
+        const r = dirSize(path.join(d, f)); bytes += r.bytes; files += r.files;
+      }
+    }
+    for (const e of extra) { const r = dirSize(e); bytes += r.bytes; files += r.files; }
+    return { bytes, files };
+  };
+
+  app.get('/api/maintenance/usage', (_req, res) => {
+    const s = maintenanceSets();
+    res.json({
+      temp: usageOf(s.temp, tmpLeftovers()),
+      pdf: usageOf(s.pdf),
+      project: usageOf(s.project),
+      plugins: usageOf(s.plugins),
+    });
+  });
+
+  // { targets: ['temp' | 'pdf' | 'project' | 'plugins'] }
+  app.post('/api/maintenance/clean', (req, res) => {
+    const targets: string[] = Array.isArray(req.body?.targets) ? req.body.targets : [];
+    const s: Record<string, string[]> = maintenanceSets();
+    let removed = 0;
+    for (const t of targets) {
+      if (!s[t]) continue;
+      for (const d of s[t]) removed += emptyDir(d);
+      if (t === 'temp') for (const f of tmpLeftovers()) { try { fs.rmSync(f, { recursive: true, force: true }); removed++; } catch (_) {} }
+    }
+    if (targets.includes('project') || targets.includes('plugins')) { try { sanitizeGameCardDirectories(); } catch (_) {} }
+    res.json({ success: true, removed });
+  });
+
   app.post("/api/project/clear", (req, res) => {
     import('fs').then((fs) => {
       const dirs = [
