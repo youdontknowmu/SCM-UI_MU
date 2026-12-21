@@ -2,6 +2,16 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.8
+- MPCFill search: tokens are now searched too (Rhino, Treasure…); `t:rhino` searches tokens only, like on mpcfill.com.
+
+- Every upscale option works out of the box: the seven Upscayl models (High Fidelity, Digital Art, Remacri,
+  UltraSharp, UltraMix Balanced, Standard, Lite) ship with SCMUI, not only the two of Zone upscale.
+  (The original SCMUI shipped no engine: without Upscayl installed, its options only enlarged the image.)
+- Settings > System > Maintenance: clean the temporary files (uploads, offset / cut check results, upscale
+  leftovers, thumbnail cache; optionally the generated PDFs), and empty the Current Project and the Card Fetcher
+  at once (Saved Cards are kept). Sizes shown, confirmations translated.
+
 ## 3.0.12-mu.7 — 16/12/2026
 
 ### Zone upscale, livré de série
