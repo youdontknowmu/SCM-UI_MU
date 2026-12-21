@@ -3,6 +3,7 @@
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
 ## 3.0.12-mu.8
+- MPCFill search: tokens are now searched too (Rhino, Treasure…); `t:rhino` searches tokens only, like on mpcfill.com.
 
 - Every upscale option works out of the box: the seven Upscayl models (High Fidelity, Digital Art, Remacri,
   UltraSharp, UltraMix Balanced, Standard, Lite) ship with SCMUI, not only the two of Zone upscale.

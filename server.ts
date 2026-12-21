@@ -2815,7 +2815,12 @@ function autoPairCustomTokens(gameDir: string, decklistDir: string) {
       } else {
         // === CARD ART SEARCH: Returns all 74+ community alternate arts ===
         let queryNames: string[] = [];
-        if (q) {
+        // MPCFill syntax: "t:rhino" (or token:/jeton:) searches tokens only
+        const tokenMatch = q.match(/^\s*(?:t|token|tokens|jeton|jetons)\s*:\s*(.+)$/i);
+        const tokenOnly = !!tokenMatch;
+        if (tokenOnly) {
+          queryNames.push(tokenMatch![1].trim());
+        } else if (q) {
           queryNames.push(q);
           const noParens = q.replace(/\s*\([^)]*\)/g, '').trim();
           if (noParens && noParens !== q && !queryNames.some(qn => qn.toLowerCase() === noParens.toLowerCase())) {
@@ -2840,10 +2845,13 @@ function autoPairCustomTokens(gameDir: string, decklistDir: string) {
           queryNames = ['Sol Ring'];
         }
 
-        const queries = queryNames.map(name => ({
-          cardType: "CARD",
-          query: name
-        }));
+        // Plain searches also look at tokens (Treasure, Soldier, Rhino...), under the name typed
+        const queries = tokenOnly
+          ? queryNames.map(name => ({ cardType: "TOKEN", query: name }))
+          : [
+              ...queryNames.map(name => ({ cardType: "CARD", query: name })),
+              ...(q ? [{ cardType: "TOKEN", query: queryNames[0] }] : []),
+            ];
 
         const editorPayload = {
           queries,
