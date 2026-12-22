@@ -726,6 +726,25 @@ def draw_card_with_bleed(
             for dy in range(height):
                 base_image.paste(pixel, (corner_x + dx, corner_y + dy))
 
+    # SCM-UI_MU mirror_bleed: a thin bleed mirrors the image instead of repeating its last pixel
+    # (repeating draws visible streaks on borderless art). Card size and position are unchanged.
+    # Wide bleeds (extend_bleed...) keep the repeated pixel: a mirror would show the frame again.
+    if max(bleed_top, bleed_bottom, bleed_left, bleed_right) <= width * 0.025:
+        flip_x, flip_y = Image.Transpose.FLIP_LEFT_RIGHT, Image.Transpose.FLIP_TOP_BOTTOM
+        columns = [(x - bleed_left, (0, bleed_left), True), (x, (0, width), False), (x + width, (width - bleed_right, width), True)]
+        rows = [(y - bleed_top, (0, bleed_top), True), (y, (0, height), False), (y + height, (height - bleed_bottom, height), True)]
+        for px, (x0, x1), mirror_x in columns:
+            for py, (y0, y1), mirror_y in rows:
+                if x1 <= x0 or y1 <= y0 or not (mirror_x or mirror_y):
+                    continue
+                part = card_image.crop((x0, y0, x1, y1))
+                if mirror_x:
+                    part = part.transpose(flip_x)
+                if mirror_y:
+                    part = part.transpose(flip_y)
+                base_image.paste(part, (px, py))
+        return base_image
+
     # Extend the edges of the cards to create print bleed
     # Top and bottom
     extend_edge((0, 0, width, 1), (x, y - bleed_top), bleed_top, Axis.Y)

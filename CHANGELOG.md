@@ -2,6 +2,11 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.9
+- Images without bleed (Scryfall, Conjurer FR, scans): the thin bleed around the card now mirrors the image instead of
+  repeating its last pixel, so borderless art no longer shows streaks when the cut is slightly off. Card size, position
+  and registration marks are unchanged.
+
 ## 3.0.12-mu.8
 - MPCFill search: tokens are now searched too (Rhino, Treasure…); `t:rhino` searches tokens only, like on mpcfill.com.
 

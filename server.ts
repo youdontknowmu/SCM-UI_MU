@@ -875,9 +875,10 @@ except Exception:
         // SCM-UI_MU patches to the bundled SCM (--crop_map, per-image crop) must reach existing installs.
         try {
           const targetUtilities = path.join(scmPath, 'utilities.py');
-          if (!needsUpdate && (!fs.existsSync(targetUtilities) || !fs.readFileSync(targetUtilities, 'utf8').includes('crop_map_path'))) {
+          const utilitiesText = fs.existsSync(targetUtilities) ? fs.readFileSync(targetUtilities, 'utf8') : '';
+          if (!needsUpdate && !(utilitiesText.includes('crop_map_path') && utilitiesText.includes('mirror_bleed'))) {
             needsUpdate = true;
-            console.log("[System] Bundled SCM has newer patches (per-image crop). Synchronizing scripts...");
+            console.log("[System] Bundled SCM has newer patches (per-image crop, mirrored bleed). Synchronizing scripts...");
           }
         } catch (e: any) {
           needsUpdate = true;
