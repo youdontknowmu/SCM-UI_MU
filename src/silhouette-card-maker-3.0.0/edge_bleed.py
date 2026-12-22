@@ -6,6 +6,10 @@ found there, so that outlines go straight on instead of folding back (mirror) or
 """
 import numpy as np
 
+# How deep the art is reused: 1 = full mirror (shapes close on themselves), 0 = only the last row, in
+# the direction of the lines (streaks). In between keeps some texture without repeating shapes.
+DEPTH = 0.4
+
 
 def _blur(a, sigma, axis):
     r = max(1, int(sigma * 3)); k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); k /= k.sum()
@@ -39,13 +43,29 @@ def continue_top(a, n):
     s = s * c
     e = tot + 1e-3
     s = _blur(s * e, win * .9, 0) / _blur(e, win * .9, 0)
-    x = np.arange(w, dtype=np.float32); out = np.empty((n, w, a.shape[2]), np.uint8)
+    x = np.arange(w, dtype=np.float32)
+    out = np.empty((n, w, a.shape[2]), np.uint8)
+    base = a[:min(h, n + 1)].astype(np.float32)
+    # smoother copies, for places where neighbouring directions meet (squeezed or stretched pixels)
+    levels = [base] + [_blur(base, sig, 1) for sig in (1.5, 3.5, 8.0)]
     for k in range(1, n + 1):
         x0 = x
-        for _ in range(6): x0 = 0.5 * x0 + 0.5 * (x + k * np.interp(x0, x, s))
-        xs = np.clip(x0 + (x0 - x), 0, w - 1); i = np.minimum(xs.astype(int), w - 2); f = (xs - i)[:, None]
-        row = a[min(k - 1, h - 1)].astype(np.float32)
-        out[n - k] = (row[i] * (1 - f) + row[i + 1] * f + .5).astype(np.uint8)
+        for _ in range(8):  # where the line through (x, -k) crosses the edge
+            x0 = 0.5 * x0 + 0.5 * (x + k * np.interp(x0, x, s))
+        depth = DEPTH * k
+        xs = np.clip(x0 + (x0 - x) * DEPTH, 0, w - 1)
+        i = np.minimum(xs.astype(int), w - 2)
+        f = (xs - i)[:, None]
+        r = min(depth, len(base) - 1.001)
+        r0 = int(r)
+        fr = r - r0
+        squeeze = np.abs(np.gradient(xs))
+        lv = np.clip(np.log2(np.maximum(squeeze, 1.0)) * 1.2, 0, 2.999)
+        l0 = lv.astype(int)
+        fl = (lv - l0)[:, None]
+        rows = np.stack([L[r0] * (1 - fr) + L[min(r0 + 1, len(base) - 1)] * fr for L in levels])
+        val = lambda l: rows[l, i] * (1 - f) + rows[l, i + 1] * f
+        out[n - k] = np.clip(val(l0) * (1 - fl) + val(l0 + 1) * fl + .5, 0, 255).astype(np.uint8)
     return out
 
 
