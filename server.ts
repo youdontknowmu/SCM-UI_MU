@@ -876,9 +876,9 @@ except Exception:
         try {
           const targetUtilities = path.join(scmPath, 'utilities.py');
           const utilitiesText = fs.existsSync(targetUtilities) ? fs.readFileSync(targetUtilities, 'utf8') : '';
-          if (!needsUpdate && !(utilitiesText.includes('crop_map_path') && utilitiesText.includes('continue_bleed'))) {
+          if (!needsUpdate && !(utilitiesText.includes('crop_map_path') && utilitiesText.includes('clean_corners'))) {
             needsUpdate = true;
-            console.log("[System] Bundled SCM has newer patches (per-image crop, continued bleed). Synchronizing scripts...");
+            console.log("[System] Bundled SCM has newer patches (per-image crop, continued bleed, clean corners). Synchronizing scripts...");
           }
         } catch (e: any) {
           needsUpdate = true;

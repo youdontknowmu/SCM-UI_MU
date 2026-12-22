@@ -626,6 +626,22 @@ def fill_rounded_corners(card_image: Image.Image, corner_radius: int) -> Image.I
     result = card_image.copy()
     width, height = result.size
 
+    # SCM-UI_MU clean_corners: scans with transparent or white corners keep a thin line along the rounded
+    # edge, which the code below would stretch into the corner. See edge_bleed.py. Other corners are
+    # filled as before.
+    repaired = [False] * 4
+    try:
+        import numpy as np
+        from edge_bleed import repair_corners
+        rgb = card_image.convert('RGBA' if 'A' in card_image.getbands() or 'transparency' in card_image.info else 'RGB')
+        fixed, repaired = repair_corners(np.asarray(rgb), corner_radius)
+        if any(repaired):
+            result = Image.fromarray(fixed)
+            result.info = dict(card_image.info)
+    except Exception as e:
+        repaired = [False] * 4
+        print(f'Corner repair failed, using the plain corner fill instead: {e}')
+
     # Define the four corners: (corner_point, center_of_arc)
     corners = [
         ((0, 0), (corner_radius, corner_radius)),  # top-left
@@ -634,7 +650,9 @@ def fill_rounded_corners(card_image: Image.Image, corner_radius: int) -> Image.I
         ((width, height), (width - corner_radius, height - corner_radius)),  # bottom-right
     ]
 
-    for (corner_x, corner_y), (arc_cx, arc_cy) in corners:
+    for corner_done, ((corner_x, corner_y), (arc_cx, arc_cy)) in zip(repaired, corners):
+        if corner_done:
+            continue
         # Each rounded corner has a square region of size (corner_radius x corner_radius)
         # that contains both the rounded arc and the "cut zone" beyond it
         square_x_start = 0 if corner_x == 0 else width - corner_radius
