@@ -626,6 +626,22 @@ def fill_rounded_corners(card_image: Image.Image, corner_radius: int) -> Image.I
     result = card_image.copy()
     width, height = result.size
 
+    # SCM-UI_MU clean_corners: scans with transparent or white corners keep a thin line along the rounded
+    # edge, which the code below would stretch into the corner. See edge_bleed.py. Other corners are
+    # filled as before.
+    repaired = [False] * 4
+    try:
+        import numpy as np
+        from edge_bleed import repair_corners
+        rgb = card_image.convert('RGBA' if 'A' in card_image.getbands() or 'transparency' in card_image.info else 'RGB')
+        fixed, repaired = repair_corners(np.asarray(rgb), corner_radius)
+        if any(repaired):
+            result = Image.fromarray(fixed)
+            result.info = dict(card_image.info)
+    except Exception as e:
+        repaired = [False] * 4
+        print(f'Corner repair failed, using the plain corner fill instead: {e}')
+
     # Define the four corners: (corner_point, center_of_arc)
     corners = [
         ((0, 0), (corner_radius, corner_radius)),  # top-left
@@ -634,7 +650,9 @@ def fill_rounded_corners(card_image: Image.Image, corner_radius: int) -> Image.I
         ((width, height), (width - corner_radius, height - corner_radius)),  # bottom-right
     ]
 
-    for (corner_x, corner_y), (arc_cx, arc_cy) in corners:
+    for corner_done, ((corner_x, corner_y), (arc_cx, arc_cy)) in zip(repaired, corners):
+        if corner_done:
+            continue
         # Each rounded corner has a square region of size (corner_radius x corner_radius)
         # that contains both the rounded arc and the "cut zone" beyond it
         square_x_start = 0 if corner_x == 0 else width - corner_radius
@@ -725,6 +743,20 @@ def draw_card_with_bleed(
         for dx in range(width):
             for dy in range(height):
                 base_image.paste(pixel, (corner_x + dx, corner_y + dy))
+
+    # SCM-UI_MU continue_bleed: a thin bleed continues the drawing (see edge_bleed.py) instead of
+    # repeating the last pixel, which draws visible streaks on borderless art. Card pixels, size and
+    # position are unchanged. Wide bleeds (extend_bleed...) keep the repeated pixel.
+    if 0 < max(bleed_top, bleed_bottom, bleed_left, bleed_right) <= width * 0.025:
+        try:
+            import numpy as np
+            from edge_bleed import extend
+            full = extend(np.asarray(card_image.convert('RGB')), bleed_left, bleed_top, bleed_right, bleed_bottom)
+            base_image.paste(Image.fromarray(full), (x - bleed_left, y - bleed_top))
+            base_image.paste(card_image, (x, y))
+            return base_image
+        except Exception as e:
+            print(f'Edge continuation failed, repeating the edge pixel instead: {e}')
 
     # Extend the edges of the cards to create print bleed
     # Top and bottom
