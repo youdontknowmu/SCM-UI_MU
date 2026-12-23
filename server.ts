@@ -5,7 +5,7 @@ import multer from "multer";
 import fs from "fs";
 import os from "os";
 import { ZipArchive } from "archiver";
-import { execSync, exec, spawnSync, spawn } from "child_process";
+import { execSync, exec, spawnSync, spawn, execFile } from "child_process";
 import crypto from "crypto";
 import { Jimp } from "jimp";
 
@@ -14,6 +14,36 @@ console.log("[System] Modules imported successfully.");
 async function startServer() {
   console.log("[System] Initializing server on port...");
   const app = express();
+
+  // ---------------------------------------------------------------- who may talk to this server
+  // The API can run scripts and delete files, so only SCMUI's own page may use it:
+  //  - Host must be this PC (or the mobile tunnel once started): stops DNS rebinding;
+  //  - a request sent by another website or another local app's page is refused (Origin / Sec-Fetch-Site).
+  // Set SCMUI_LAN=1 to open the server to the local network again.
+  const allowLan = process.env.SCMUI_LAN === '1';
+  let globalTunnelUrl = "";
+  app.use((req, res, next) => {
+    const host = String(req.headers.host || '').toLowerCase();
+    const hostname = host.replace(/:\d+$/, '');
+    const local = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+    const tunnel = !!globalTunnelUrl && hostname === new URL(globalTunnelUrl).hostname.toLowerCase();
+    const refuse = (why: string) => {
+      console.warn(`[Security] Refused ${req.method} ${req.path}: ${why}`);
+      res.status(403).json({ error: 'Request refused: SCMUI only accepts requests from its own window.' });
+    };
+    if (!local && !tunnel && !allowLan) return refuse(`unknown host ${hostname}`);
+    if (req.path.toLowerCase().startsWith('/api')) {
+      const origin = req.headers.origin;
+      if (origin !== undefined) {
+        let originHost = '';
+        try { originHost = new URL(String(origin)).host.toLowerCase(); } catch (_) {}
+        if (originHost !== host) return refuse(`origin ${origin}`);
+      }
+      const site = req.headers['sec-fetch-site'];
+      if (site === 'cross-site' || site === 'same-site') return refuse(`sent by another page (${site})`);
+    }
+    next();
+  });
   const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '250mb' }));
@@ -883,9 +913,32 @@ except Exception:
         } catch (e: any) {
           needsUpdate = true;
         }
+        // An update no longer wipes this folder (it holds the current project, the PDFs and the offset):
+        // the scripts are refreshed over it once per SCMUI version, without touching the user's files.
+        const stampFile = path.join(scmPath, '.scmui-version');
+        let appVersion = '';
+        try { appVersion = JSON.parse(fs.readFileSync(path.join(baseAppPath, 'package.json'), 'utf8')).version || ''; } catch (_) {}
+        try {
+          if (appVersion && (!fs.existsSync(stampFile) || fs.readFileSync(stampFile, 'utf8').trim() !== appVersion)) needsUpdate = true;
+        } catch (_) { needsUpdate = true; }
         if (needsUpdate) {
            console.log("[System] Initializing / Upgrading scripts from physical resources...");
+           // Python packages are kept, unless the new version asks for different ones (setup unpins numpy)
+           const requirements = (dir: string) => {
+             try { return fs.readFileSync(path.join(dir, 'requirements.txt'), 'utf8').replace(/numpy==[0-9.]+/g, 'numpy').replace(/\s+/g, ' ').trim(); } catch (_) { return ''; }
+           };
+           const before = requirements(scmPath);
+           if (before && before !== requirements(sourceToUse) && fs.existsSync(path.join(scmPath, 'venv'))) {
+             console.log("[System] Python requirements changed: the Python environment will be set up again.");
+             try { fs.rmSync(path.join(scmPath, 'venv'), { recursive: true, force: true }); } catch (_) {}
+           }
            copyRecursive(sourceToUse, scmPath);
+           if (appVersion) { try { fs.writeFileSync(stampFile, appVersion); } catch (_) {} }
+           // Installer downloaded by the previous version
+           try {
+             const tmp = path.join(baseDataPath, 'temp-uploads');
+             for (const f of fs.readdirSync(tmp)) if (/^SCMUI-Setup-.*\.exe$/i.test(f)) { try { fs.unlinkSync(path.join(tmp, f)); } catch (_) {} }
+           } catch (_) {}
            console.log("[System] Scripts initialized successfully with SCM v3.0.0.");
         } else {
            console.log("[System] Scripts already present and up to date.");
@@ -1976,7 +2029,7 @@ except Exception:
   app.post('/api/updates/launch-installer', (req, res) => {
     try {
       const { assetName } = req.body;
-      const installerPath = activeDownload.filePath || path.join(baseDataPath, 'temp-uploads', assetName || 'update.exe');
+      const installerPath = activeDownload.filePath || path.join(baseDataPath, 'temp-uploads', path.basename(String(assetName || 'update.exe')));
       const isSimulated = req.body?.simulate === true || activeDownload.tag === 'simulation';
 
       if (!fs.existsSync(installerPath) && !isSimulated) {
@@ -6134,48 +6187,29 @@ fi
   });
 
   app.get("/api/python-status", (req, res) => {
-    const pythonOverride = req.query.path ? String(req.query.path) : null;
-    let checkCmd = 'python';
-    let envType = 'System';
-    
-    if (pythonOverride) {
-      checkCmd = `"${pythonOverride}"`;
-      envType = 'Override';
+    const none = { found: false, version: '', type: '' };
+    const override = req.query.path ? String(req.query.path).trim() : '';
+    const isWin = process.platform === 'win32';
+    let exe = '';
+    if (override) {
+      // Only a Python program is ever run, never through a shell: this value comes from the request
+      const candidates = [
+        override,
+        ...(isWin ? [path.join(override, 'python.exe'), path.join(override, 'Scripts', 'python.exe')]
+                  : [path.join(override, 'bin', 'python3')])
+      ];
+      const isFile = (f: string) => { try { return path.isAbsolute(f) && fs.statSync(f).isFile(); } catch (_) { return false; } };
+      const isPython = (f: string) => /^(python|pythonw|py)[0-9.]*(\.exe)?$/i.test(path.basename(f));
+      // No network path (\\server\share): the program must be on this PC
+      exe = candidates.find(f => !/^[\\/]{2}/.test(f) && isPython(f) && isFile(f)) || (/^(python|py)[0-9.]*$/i.test(override) ? override : '');
     } else {
-      const venvPythonPath = path.join(scmPath, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python3');
-      const venvPythonPathFallback = path.join(scmPath, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', 'python');
-      
-      if (fs.existsSync(venvPythonPath)) {
-         checkCmd = `"${venvPythonPath}"`;
-         envType = 'Sandboxed';
-      } else if (fs.existsSync(venvPythonPathFallback)) {
-         checkCmd = `"${venvPythonPathFallback}"`;
-         envType = 'Sandboxed';
-      } else {
-         return res.json({ found: false, version: '', type: '' });
-      }
+      const bin = path.join(scmPath, 'venv', isWin ? 'Scripts' : 'bin');
+      exe = [path.join(bin, isWin ? 'python.exe' : 'python3'), path.join(bin, 'python')].find(f => fs.existsSync(f)) || '';
     }
-    
-    // Fallback for mac/linux where `python3` is standard
-    let cmdToRun = `${checkCmd} --version`;
-    exec(cmdToRun, (error, stdout, stderr) => {
-      let output = (stdout || stderr || '').trim();
-      if (error && checkCmd === 'python3') {
-         // Try plain `python`
-         checkCmd = 'python';
-         exec(`${checkCmd} --version`, (err2, stdout2, stderr2) => {
-           if (err2) {
-             return res.json({ found: false, version: '', type: '' });
-           }
-           const outver = (stdout2 || stderr2 || '').trim().replace('Python ', '');
-           return res.json({ found: true, version: outver, type: envType });
-         });
-         return;
-      } else if (error) {
-         return res.json({ found: false, version: '', type: '' });
-      }
-      const outver = output.replace('Python ', '');
-      res.json({ found: true, version: outver, type: envType });
+    if (!exe) return res.json(none);
+    execFile(exe, ['--version'], { timeout: 15000, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) return res.json(none);
+      res.json({ found: true, version: String(stdout || stderr || '').trim().replace('Python ', ''), type: override ? 'Override' : 'Sandboxed' });
     });
   });
 
@@ -9117,7 +9151,6 @@ fi
     });
   });
 
-  let globalTunnelUrl = "";
   let isTunnelStarting = false;
 
   const startCloudflareTunnel = () => {
@@ -9130,7 +9163,7 @@ fi
       }
       const { spawn } = require('child_process');
       console.log(`[Cloudflare] Starting Quick Tunnel for mobile access...`);
-      const tunnel = spawn(cloudflaredBin, ['tunnel', '--url', `http://localhost:${PORT}`]);
+      const tunnel = spawn(cloudflaredBin, ['tunnel', '--url', `http://127.0.0.1:${PORT}`]);
       
       tunnel.stderr.on('data', (data: any) => {
         const output = data.toString();
@@ -9204,7 +9237,7 @@ fi
   }
 
 
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(PORT, allowLan ? "0.0.0.0" : "127.0.0.1", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     // Support Electron's readiness check
     if (isElectron) console.log('SCMUI_READY');

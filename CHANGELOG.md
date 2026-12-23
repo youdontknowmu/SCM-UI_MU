@@ -2,6 +2,14 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.10
+- Security: SCMUI only answers its own window. Requests from other websites are refused, the server is no longer open to
+  the local network (set `SCMUI_LAN=1` to open it), and the Python check can only run a Python program.
+- Updates keep everything: current project, saved projects, PDFs, offset and Python environment. The question about
+  deleting data is only asked when SCMUI is really uninstalled, and No is the default. (The uninstaller of the previous
+  version runs during an update, so this starts with the update after mu.10.)
+- Current Project turns yellow while a sheet has free slots, on its own tab too.
+
 ## 3.0.12-mu.9
 - Images without bleed (Scryfall, Conjurer FR, scans): the thin bleed around the card now continues the drawing in the
   direction of its lines instead of repeating the last pixel, so borderless art no longer shows streaks when the cut is slightly off. Card size, position

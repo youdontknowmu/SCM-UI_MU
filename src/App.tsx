@@ -13297,7 +13297,7 @@ function WorkflowNav({ step, projectCount, savedCount, sheets, onSelect }: {
   onSelect: (s: WorkflowStep) => void;
 }) {
   const atProject = step === 'project' || step === 'builder';
-  const Pill = ({ id, icon, label, count, sub }: { id: WorkflowStep; icon: React.ReactNode; label: string; count?: number; sub?: React.ReactNode }) => {
+  const Pill = ({ id, icon, label, count, sub, warn }: { id: WorkflowStep; icon: React.ReactNode; label: string; count?: number; sub?: React.ReactNode; warn?: boolean }) => {
     const active = step === id;
     const done = !active && ((id === 'project' && step === 'builder'));
     return (
@@ -13305,18 +13305,19 @@ function WorkflowNav({ step, projectCount, savedCount, sheets, onSelect }: {
         onClick={() => onSelect(id)}
         className={cn(
           "flex items-center gap-2.5 rounded-xl border font-bold uppercase tracking-widest transition-all whitespace-nowrap px-4 py-2 text-[11px] text-left",
-          active ? "bg-primary-600 border-primary-500 text-white shadow-lg shadow-primary-600/30"
+          active && warn ? "bg-amber-400 border-amber-300 text-black shadow-lg shadow-amber-500/30"
+            : active ? "bg-primary-600 border-primary-500 text-white shadow-lg shadow-primary-600/30"
             : done ? "bg-primary-600/10 border-primary-500/30 text-primary-300 hover:bg-primary-600/20"
               : "bg-white/5 border-white/10 text-white/60 hover:text-white hover:bg-white/10"
         )}
       >
-        <span className={cn("shrink-0", active ? "text-white" : done ? "text-primary-300" : "text-white/40")}>{icon}</span>
+        <span className={cn("shrink-0", active ? (warn ? "text-black" : "text-white") : done ? "text-primary-300" : "text-white/40")}>{icon}</span>
         <span className="flex flex-col gap-0.5">
           <span className="flex items-center gap-2">
             {label}
             {count !== undefined && count > 0 && (
               <span className={cn("px-1.5 py-0.5 rounded-md text-[10px] font-mono tracking-normal",
-                active ? "bg-white/20 text-white" : "bg-white/10 text-white/70")}>{count}</span>
+                active ? (warn ? "bg-black/15 text-black" : "bg-white/20 text-white") : "bg-white/10 text-white/70")}>{count}</span>
             )}
           </span>
           {sub}
@@ -13346,9 +13347,10 @@ function WorkflowNav({ step, projectCount, savedCount, sheets, onSelect }: {
           icon={<ImageIcon size={15} />}
           label="Current Project"
           count={projectCount}
+          warn={!!sheets && sheets.free > 0}
           sub={sheets ? (
             <span className={cn("text-[10px] font-semibold normal-case tracking-normal",
-              step === 'project' ? "text-white/80" : sheets.free === 0 ? "text-emerald-400" : "text-amber-400")}>
+              step === 'project' ? (sheets.free > 0 ? "text-black/80" : "text-white/80") : sheets.free === 0 ? "text-emerald-400" : "text-amber-400")}>
               {sheets.sheets} sheet{sheets.sheets > 1 ? 's' : ''} · {sheets.free === 0 ? 'full sheets' : `${sheets.free} slot${sheets.free > 1 ? 's' : ''} left`}
             </span>
           ) : undefined}
