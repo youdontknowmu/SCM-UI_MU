@@ -1277,11 +1277,18 @@ except Exception:
     if (cached && cached.mtime === mtime) return cached.profile;
     const dims = readImageSize(file);
     if (!dims || !dims.width || !dims.height) return null;
-    const r = dims.width / dims.height;
+    let r = dims.width / dims.height;
+    // An upscaled image is the same picture: read the category from its original, because rounding the
+    // new size to whole pixels can push a ratio over the edge of a category (and lose its crop).
+    try {
+      const orig = getOriginalPath(file);
+      const o = fs.existsSync(orig) ? readImageSize(orig) : null;
+      if (o && o.width && o.height && Math.abs(o.width / o.height - r) < 0.003) r = o.width / o.height;
+    } catch (_) {}
     let p: Omit<ImageProfile, 'width' | 'height'>;
-    if (Math.abs(r - 0.7351) <= 0.0012) {
+    if (r >= 0.73385 && r <= 0.7366) {
       p = { category: 'render_3mm', label: 'Crop 2.8mm', suggest: '--crop 2.8mm', needsCrop: true, needsExtendCorners: false };
-    } else if (Math.abs(r - 0.7326) <= 0.0012) {
+    } else if (r >= 0.7311 && r < 0.73385) {
       p = { category: 'mpc_template', label: 'Crop 2.9mm', suggest: '--crop 2.9mm', needsCrop: true, needsExtendCorners: false };
     } else if (r >= 0.712 && r <= 0.7195) {
       const rounded = await hasRoundedCorners(file);
