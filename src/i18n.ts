@@ -15,6 +15,7 @@ const en: Dict = {
   'maint.confirmTemp': 'Delete the temporary files?\n\nUploads in progress, offset and cut check results, upscale leftovers and the thumbnail cache (rebuilt when needed). Your cards and PDFs are not touched.',
   'maint.confirmTempPdf': 'Delete the temporary files AND the generated PDFs (game/output)?\n\nYour cards are not touched, but the PDFs will have to be generated again.',
   'maint.confirmWorkspace': 'Empty the Current Project and the Card Fetcher?\n\nAll their cards are deleted (fronts, backs, double-sided, upscale originals). Saved Cards are kept.\n\nThis cannot be undone.',
+  'upscale.confirmLow': 'Upscale the {n} image(s) below 1200 dpi in {view}?\n\nModel: {model}. They come out at 1200 dpi or more; images already at 1200 dpi are left alone. The originals are kept.\n\nYou can cancel while it runs.',
   'upscale.noUpscayl': 'Upscayl was not found on this computer.\n\nWithout it, "upscale" only enlarges the image (plain resize, no AI): the file gets bigger but the card looks the same, and the before/after slider shows no difference.\n\nInstall Upscayl (upscayl.org, default install folder) and restart SCMUI for a real AI upscale.\n\nEnlarge anyway without AI?',
 
   'warn.title': 'Some images may not suit these settings',
@@ -73,6 +74,7 @@ const fr: Dict = {
   'maint.confirmTemp': "Supprimer les fichiers temporaires ?\n\nEnvois en cours, résultats des vérifications d'offset et de découpe, restes d'upscale et cache des miniatures (recréé au besoin). Vos cartes et vos PDF ne sont pas touchés.",
   'maint.confirmTempPdf': "Supprimer les fichiers temporaires ET les PDF générés (game/output) ?\n\nVos cartes ne sont pas touchées, mais il faudra regénérer les PDF.",
   'maint.confirmWorkspace': "Vider le projet en cours et le Card Fetcher ?\n\nToutes leurs cartes sont supprimées (recto, verso, double face, originaux d'upscale). Les cartes sauvegardées (Saved Cards) sont conservées.\n\nAction définitive.",
+  'upscale.confirmLow': "Upscaler les {n} image(s) sous 1200 DPI dans {view} ?\n\nModèle : {model}. Elles sortiront à 1200 DPI ou plus ; celles déjà à 1200 DPI ne sont pas touchées. Les originaux sont conservés.\n\nVous pouvez annuler pendant le traitement.",
   'upscale.noUpscayl': "Upscayl est introuvable sur cet ordinateur.\n\nSans lui, l'« upscale » ne fait qu'agrandir l'image (simple redimensionnement, sans IA) : le fichier grossit mais la carte reste identique, et le curseur avant/après ne montre aucune différence.\n\nInstallez Upscayl (upscayl.org, dossier d'installation par défaut) puis relancez SCMUI pour un vrai upscale IA.\n\nAgrandir quand même sans IA ?",
 
   'warn.title': 'Certaines images ne conviennent peut-être pas à ces réglages',

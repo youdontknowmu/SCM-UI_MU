@@ -5,7 +5,7 @@ import multer from "multer";
 import fs from "fs";
 import os from "os";
 import { ZipArchive } from "archiver";
-import { execSync, exec, spawnSync, spawn } from "child_process";
+import { execSync, exec, spawnSync, spawn, execFile } from "child_process";
 import crypto from "crypto";
 import { Jimp } from "jimp";
 
@@ -14,6 +14,36 @@ console.log("[System] Modules imported successfully.");
 async function startServer() {
   console.log("[System] Initializing server on port...");
   const app = express();
+
+  // ---------------------------------------------------------------- who may talk to this server
+  // The API can run scripts and delete files, so only SCMUI's own page may use it:
+  //  - Host must be this PC (or the mobile tunnel once started): stops DNS rebinding;
+  //  - a request sent by another website or another local app's page is refused (Origin / Sec-Fetch-Site).
+  // Set SCMUI_LAN=1 to open the server to the local network again.
+  const allowLan = process.env.SCMUI_LAN === '1';
+  let globalTunnelUrl = "";
+  app.use((req, res, next) => {
+    const host = String(req.headers.host || '').toLowerCase();
+    const hostname = host.replace(/:\d+$/, '');
+    const local = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+    const tunnel = !!globalTunnelUrl && hostname === new URL(globalTunnelUrl).hostname.toLowerCase();
+    const refuse = (why: string) => {
+      console.warn(`[Security] Refused ${req.method} ${req.path}: ${why}`);
+      res.status(403).json({ error: 'Request refused: SCMUI only accepts requests from its own window.' });
+    };
+    if (!local && !tunnel && !allowLan) return refuse(`unknown host ${hostname}`);
+    if (req.path.toLowerCase().startsWith('/api')) {
+      const origin = req.headers.origin;
+      if (origin !== undefined) {
+        let originHost = '';
+        try { originHost = new URL(String(origin)).host.toLowerCase(); } catch (_) {}
+        if (originHost !== host) return refuse(`origin ${origin}`);
+      }
+      const site = req.headers['sec-fetch-site'];
+      if (site === 'cross-site' || site === 'same-site') return refuse(`sent by another page (${site})`);
+    }
+    next();
+  });
   const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '250mb' }));
@@ -298,6 +328,7 @@ async function startServer() {
     enhanceContrast?: boolean;
     maxDimension?: number;
     tileSize?: number;
+    reachFullDpi?: boolean;  // output at least 1200 dpi, whatever the AI scale
     workers?: number;
   }
 
@@ -501,14 +532,24 @@ async function startServer() {
         const args = [
           '-i', path.resolve(inputPath),
           '-o', tempOut,
-          '-s', scaleFactor.toString(),
           '-m', upscayl.modelsDir,
           '-n', upscaylModel,
           '-f', 'png'
         ];
         if (tta) args.push('-x');
-        if (maxDimension > 0 && maxDimension < 8192) {
-          args.push('-w', maxDimension.toString());
+        // upscayl-bin ignores both -s and -w when they are given together, and writes the full x4 image
+        // (137 MP for a 1000 dpi card): give one only. The cap never goes below the source width.
+        const src = readImageSize(path.resolve(inputPath));
+        const srcWidth = src?.width || 0;
+        // width of the output for 1200 dpi (the engine always computes x4, so this costs no extra time)
+        const fullWidth = src && opts.reachFullDpi
+          ? Math.ceil(FULL_DPI * cardWidthMm(src.width, src.height, path.basename(inputPath)) / 25.4 * src.width / Math.min(src.width, src.height)) : 0;
+        if (srcWidth > 0 && srcWidth * scaleFactor > maxDimension) {
+          args.push('-w', Math.max(srcWidth, maxDimension, fullWidth).toString());
+        } else if (fullWidth > srcWidth * scaleFactor) {
+          args.push('-w', fullWidth.toString());
+        } else {
+          args.push('-s', scaleFactor.toString());
         }
         if (opts.tileSize && Number(opts.tileSize) > 0) {
           args.push('-t', Number(opts.tileSize).toString());
@@ -516,7 +557,7 @@ async function startServer() {
 
         const { execFile } = await import('child_process');
         await new Promise<void>((resolve, reject) => {
-          execFile(upscayl.binPath, args, { timeout: 120000, encoding: 'utf8' }, (err) => {
+          execFile(upscayl.binPath, args, { timeout: 600000, encoding: 'utf8' }, (err) => {
             if (err) reject(err);
             else resolve();
           });
@@ -883,9 +924,32 @@ except Exception:
         } catch (e: any) {
           needsUpdate = true;
         }
+        // An update no longer wipes this folder (it holds the current project, the PDFs and the offset):
+        // the scripts are refreshed over it once per SCMUI version, without touching the user's files.
+        const stampFile = path.join(scmPath, '.scmui-version');
+        let appVersion = '';
+        try { appVersion = JSON.parse(fs.readFileSync(path.join(baseAppPath, 'package.json'), 'utf8')).version || ''; } catch (_) {}
+        try {
+          if (appVersion && (!fs.existsSync(stampFile) || fs.readFileSync(stampFile, 'utf8').trim() !== appVersion)) needsUpdate = true;
+        } catch (_) { needsUpdate = true; }
         if (needsUpdate) {
            console.log("[System] Initializing / Upgrading scripts from physical resources...");
+           // Python packages are kept, unless the new version asks for different ones (setup unpins numpy)
+           const requirements = (dir: string) => {
+             try { return fs.readFileSync(path.join(dir, 'requirements.txt'), 'utf8').replace(/numpy==[0-9.]+/g, 'numpy').replace(/\s+/g, ' ').trim(); } catch (_) { return ''; }
+           };
+           const before = requirements(scmPath);
+           if (before && before !== requirements(sourceToUse) && fs.existsSync(path.join(scmPath, 'venv'))) {
+             console.log("[System] Python requirements changed: the Python environment will be set up again.");
+             try { fs.rmSync(path.join(scmPath, 'venv'), { recursive: true, force: true }); } catch (_) {}
+           }
            copyRecursive(sourceToUse, scmPath);
+           if (appVersion) { try { fs.writeFileSync(stampFile, appVersion); } catch (_) {} }
+           // Installer downloaded by the previous version
+           try {
+             const tmp = path.join(baseDataPath, 'temp-uploads');
+             for (const f of fs.readdirSync(tmp)) if (/^SCMUI-Setup-.*\.exe$/i.test(f)) { try { fs.unlinkSync(path.join(tmp, f)); } catch (_) {} }
+           } catch (_) {}
            console.log("[System] Scripts initialized successfully with SCM v3.0.0.");
         } else {
            console.log("[System] Scripts already present and up to date.");
@@ -1213,11 +1277,18 @@ except Exception:
     if (cached && cached.mtime === mtime) return cached.profile;
     const dims = readImageSize(file);
     if (!dims || !dims.width || !dims.height) return null;
-    const r = dims.width / dims.height;
+    let r = dims.width / dims.height;
+    // An upscaled image is the same picture: read the category from its original, because rounding the
+    // new size to whole pixels can push a ratio over the edge of a category (and lose its crop).
+    try {
+      const orig = getOriginalPath(file);
+      const o = fs.existsSync(orig) ? readImageSize(orig) : null;
+      if (o && o.width && o.height && Math.abs(o.width / o.height - r) < 0.003) r = o.width / o.height;
+    } catch (_) {}
     let p: Omit<ImageProfile, 'width' | 'height'>;
-    if (Math.abs(r - 0.7351) <= 0.0012) {
+    if (r >= 0.73385 && r <= 0.7366) {
       p = { category: 'render_3mm', label: 'Crop 2.8mm', suggest: '--crop 2.8mm', needsCrop: true, needsExtendCorners: false };
-    } else if (Math.abs(r - 0.7326) <= 0.0012) {
+    } else if (r >= 0.7311 && r < 0.73385) {
       p = { category: 'mpc_template', label: 'Crop 2.9mm', suggest: '--crop 2.9mm', needsCrop: true, needsExtendCorners: false };
     } else if (r >= 0.712 && r <= 0.7195) {
       const rounded = await hasRoundedCorners(file);
@@ -1303,6 +1374,64 @@ except Exception:
     out[i] = file;
     return out;
   };
+
+  // Print resolution of a card image, from its pixel size (header only). The card's physical width is
+  // 63 mm plus the bleed worked out from the aspect ratio (same rule as zone_upscale.py). It counts
+  // pixels: a file someone already enlarged shows its pixel count, not its real sharpness.
+  const FULL_DPI = 1200;
+  const FULL_DPI_MIN = 1180;  // MPCFill "1200 DPI" renders come out at about 1195
+  const cardWidthMm = (w: number, h: number, name: string): number => {
+    const r = Math.min(w, h) / Math.max(w, h);
+    // MPCFill images carry bleed even with card proportions (2.8 mm, same as their crop)
+    if (Math.abs(r - 63 / 88) < 0.004) return /\(MPC\b/i.test(name) ? 68.6 : 63;
+    const b = (63 - 88 * r) / (2 * r - 2);
+    return b > 0 && b <= 6 ? 63 + 2 * b : 63;
+  };
+  const dpiCache = new Map<string, { mtime: number; size: number; width: number; height: number; dpi: number }>();
+  const imageDpi = (file: string): { width: number; height: number; dpi: number } | null => {
+    try {
+      const st = fs.statSync(file);
+      const cached = dpiCache.get(file);
+      if (cached && cached.mtime === st.mtimeMs && cached.size === st.size) return cached;
+      const d = readImageSize(file);
+      if (!d || !d.width || !d.height) return null;
+      const dpi = Math.round(Math.min(d.width, d.height) / (cardWidthMm(d.width, d.height, path.basename(file)) / 25.4));
+      const entry = { mtime: st.mtimeMs, size: st.size, width: d.width, height: d.height, dpi };
+      dpiCache.set(file, entry);
+      return entry;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  // Resolution of every image of a view (project, library, plugins), for the DPI badges
+  app.get('/api/cards/dpi', (req: any, res: any) => {
+    try {
+      const view = String(req.query.view || 'project');
+      const base = view === 'library' ? libraryPath : view === 'plugins' ? pluginsPath : path.join(scmPath, 'game');
+      const items: Record<string, { dpi: number; width: number; height: number; full: boolean; originalDpi?: number }> = {};
+      for (const section of ['front', 'back', 'double_sided']) {
+        const dir = path.join(base, section);
+        if (!fs.existsSync(dir)) continue;
+        for (const name of fs.readdirSync(dir)) {
+          if (name.startsWith('.') || !/\.(png|jpe?g|webp)$/i.test(name)) continue;
+          const file = path.join(dir, name);
+          const d = imageDpi(file);
+          if (!d) continue;
+          const orig = getOriginalPath(file);
+          const o = fs.existsSync(orig) ? imageDpi(orig) : null;
+          items[`${section}:${name}`] = {
+            dpi: d.dpi, width: d.width, height: d.height, full: d.dpi >= FULL_DPI_MIN,
+            ...(o && o.width < d.width ? { originalDpi: o.dpi } : {}),
+          };
+        }
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json({ view, items });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || String(err) });
+    }
+  });
 
   app.get('/api/image-profile', async (req: any, res: any) => {
     try {
@@ -1976,7 +2105,7 @@ except Exception:
   app.post('/api/updates/launch-installer', (req, res) => {
     try {
       const { assetName } = req.body;
-      const installerPath = activeDownload.filePath || path.join(baseDataPath, 'temp-uploads', assetName || 'update.exe');
+      const installerPath = activeDownload.filePath || path.join(baseDataPath, 'temp-uploads', path.basename(String(assetName || 'update.exe')));
       const isSimulated = req.body?.simulate === true || activeDownload.tag === 'simulation';
 
       if (!fs.existsSync(installerPath) && !isSimulated) {
@@ -6134,48 +6263,29 @@ fi
   });
 
   app.get("/api/python-status", (req, res) => {
-    const pythonOverride = req.query.path ? String(req.query.path) : null;
-    let checkCmd = 'python';
-    let envType = 'System';
-    
-    if (pythonOverride) {
-      checkCmd = `"${pythonOverride}"`;
-      envType = 'Override';
+    const none = { found: false, version: '', type: '' };
+    const override = req.query.path ? String(req.query.path).trim() : '';
+    const isWin = process.platform === 'win32';
+    let exe = '';
+    if (override) {
+      // Only a Python program is ever run, never through a shell: this value comes from the request
+      const candidates = [
+        override,
+        ...(isWin ? [path.join(override, 'python.exe'), path.join(override, 'Scripts', 'python.exe')]
+                  : [path.join(override, 'bin', 'python3')])
+      ];
+      const isFile = (f: string) => { try { return path.isAbsolute(f) && fs.statSync(f).isFile(); } catch (_) { return false; } };
+      const isPython = (f: string) => /^(python|pythonw|py)[0-9.]*(\.exe)?$/i.test(path.basename(f));
+      // No network path (\\server\share): the program must be on this PC
+      exe = candidates.find(f => !/^[\\/]{2}/.test(f) && isPython(f) && isFile(f)) || (/^(python|py)[0-9.]*$/i.test(override) ? override : '');
     } else {
-      const venvPythonPath = path.join(scmPath, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python3');
-      const venvPythonPathFallback = path.join(scmPath, 'venv', process.platform === 'win32' ? 'Scripts' : 'bin', 'python');
-      
-      if (fs.existsSync(venvPythonPath)) {
-         checkCmd = `"${venvPythonPath}"`;
-         envType = 'Sandboxed';
-      } else if (fs.existsSync(venvPythonPathFallback)) {
-         checkCmd = `"${venvPythonPathFallback}"`;
-         envType = 'Sandboxed';
-      } else {
-         return res.json({ found: false, version: '', type: '' });
-      }
+      const bin = path.join(scmPath, 'venv', isWin ? 'Scripts' : 'bin');
+      exe = [path.join(bin, isWin ? 'python.exe' : 'python3'), path.join(bin, 'python')].find(f => fs.existsSync(f)) || '';
     }
-    
-    // Fallback for mac/linux where `python3` is standard
-    let cmdToRun = `${checkCmd} --version`;
-    exec(cmdToRun, (error, stdout, stderr) => {
-      let output = (stdout || stderr || '').trim();
-      if (error && checkCmd === 'python3') {
-         // Try plain `python`
-         checkCmd = 'python';
-         exec(`${checkCmd} --version`, (err2, stdout2, stderr2) => {
-           if (err2) {
-             return res.json({ found: false, version: '', type: '' });
-           }
-           const outver = (stdout2 || stderr2 || '').trim().replace('Python ', '');
-           return res.json({ found: true, version: outver, type: envType });
-         });
-         return;
-      } else if (error) {
-         return res.json({ found: false, version: '', type: '' });
-      }
-      const outver = output.replace('Python ', '');
-      res.json({ found: true, version: outver, type: envType });
+    if (!exe) return res.json(none);
+    execFile(exe, ['--version'], { timeout: 15000, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) return res.json(none);
+      res.json({ found: true, version: String(stdout || stderr || '').trim().replace('Python ', ''), type: override ? 'Override' : 'Sandboxed' });
     });
   });
 
@@ -8639,7 +8749,9 @@ fi
         scope = 'all',
         maxDimension = 4096,
         workers = 1,
-        tileSize = 0
+        tileSize = 0,
+        skipFullDpi = false,
+        reachFullDpi = false
       } = req.body;
       let targetPaths: string[] = [];
 
@@ -8690,6 +8802,20 @@ fi
 
       targetPaths = Array.from(new Set(targetPaths));
 
+      // Leave out the images that already are at 1200 dpi (judged on the current file, upscaled or not)
+      let skipped = 0;
+      if (skipFullDpi) {
+        const before = targetPaths.length;
+        targetPaths = targetPaths.filter(p => (imageDpi(p)?.dpi ?? 0) < FULL_DPI_MIN);
+        skipped = before - targetPaths.length;
+        if (skipped > 0 && targetPaths.length === 0) {
+          const result = { success: true, count: 0, total: 0, skipped, aiCount: 0, fallbackCount: 0, model };
+          if (pingInterval) clearInterval(pingInterval);
+          if (isStream) { sendEvent('done', result); return res.end(); }
+          return res.json(result);
+        }
+      }
+
       if (targetPaths.length === 0) {
         if (isStream) {
           sendEvent('error', { message: 'No valid card images found to upscale.' });
@@ -8707,7 +8833,8 @@ fi
         enhanceContrast: !!enhanceContrast,
         maxDimension: Number(maxDimension) || 4096,
         tileSize: Number(tileSize) || 0,
-        workers: Number(workers) || 1
+        workers: Number(workers) || 1,
+        reachFullDpi: !!reachFullDpi
       };
 
       // ---- Zone upscale: OCR text zones + UltraSharp on text, UltraMix detail on the art (zone_upscale.py)
@@ -8785,7 +8912,7 @@ fi
           return fail(fatal || `Zone upscale failed: ${stderr.trim().split('\n').slice(-3).join(' ')}`);
         }
         if (pingInterval) clearInterval(pingInterval);
-        const result = { success: true, count, total, engine: 'zone', aiCount: count, fallbackCount: 0, model: 'zone', errors };
+        const result = { success: true, count, total, skipped, engine: 'zone', aiCount: count, fallbackCount: 0, model: 'zone', errors };
         if (isStream) { sendEvent('done', result); return res.end(); }
         return res.json(result);
       }
@@ -8864,6 +8991,7 @@ fi
           success: true,
           count,
           total: targetPaths.length,
+          skipped,
           engine: upscayl.available ? 'upscayl-ai' : 'fallback',
           aiCount: engineReport.ai,
           fallbackCount: engineReport.fallback,
@@ -8876,6 +9004,7 @@ fi
         success: true, 
         count, 
         total: targetPaths.length, 
+        skipped,
         engine: upscayl.available ? 'upscayl-ai' : 'fallback',
         aiCount: engineReport.ai,
         fallbackCount: engineReport.fallback,
@@ -9117,7 +9246,6 @@ fi
     });
   });
 
-  let globalTunnelUrl = "";
   let isTunnelStarting = false;
 
   const startCloudflareTunnel = () => {
@@ -9130,7 +9258,7 @@ fi
       }
       const { spawn } = require('child_process');
       console.log(`[Cloudflare] Starting Quick Tunnel for mobile access...`);
-      const tunnel = spawn(cloudflaredBin, ['tunnel', '--url', `http://localhost:${PORT}`]);
+      const tunnel = spawn(cloudflaredBin, ['tunnel', '--url', `http://127.0.0.1:${PORT}`]);
       
       tunnel.stderr.on('data', (data: any) => {
         const output = data.toString();
@@ -9204,7 +9332,7 @@ fi
   }
 
 
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(PORT, allowLan ? "0.0.0.0" : "127.0.0.1", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     // Support Electron's readiness check
     if (isElectron) console.log('SCMUI_READY');

@@ -2,6 +2,26 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.10
+- Security: SCMUI only answers its own window. Requests from other websites are refused, the server is no longer open to
+  the local network (set `SCMUI_LAN=1` to open it), and the Python check can only run a Python program.
+- Updates keep everything: current project, saved projects, PDFs, offset and Python environment. The question about
+  deleting data is only asked when SCMUI is really uninstalled, and No is the default. (The uninstaller of the previous
+  version runs during an update, so this starts with the update after mu.10.)
+- Current Project turns yellow while a sheet has free slots, on its own tab too.
+- Upscale models other than Zone: AI Scale and the 4K cap are applied again. The engine ignored them when both were
+  sent and always wrote the full x4 image (137 megapixels for a 1000 dpi card instead of 23), slow to save and very
+  heavy. TTA cards that need more than 2 minutes are no longer interrupted.
+- DPI badge on every card (project, Saved Cards, Card Fetcher): green at 1200 dpi, amber from 600, red below. It counts
+  pixels, bleed taken into account; hover it for the pixel size and the original resolution of an upscaled card.
+- "Upscale below 1200 dpi (n)" button on each of these tabs: upscales only the images that need it, with the model chosen
+  in Upscayl AI Engine, and always brings them to 1200 dpi (AI Scale raised when it is not enough).
+- MPCFill images with card proportions (1488x2079, "560 DPI"): their bleed now counts, for the badge and for the size
+  of an upscale (Zone included), so that the printed card really is at 1200 dpi.
+- An upscaled image keeps the crop of its original: with some sizes (1262x1714 for instance) the badge became "Unknown
+  size" after an upscale, and the image was not cropped in the PDF.
+- New option "Skip cards already at 1200 dpi" (off by default) for Upscale All and multiple selections.
+
 ## 3.0.12-mu.9
 - Images without bleed (Scryfall, Conjurer FR, scans): the thin bleed around the card now continues the drawing in the
   direction of its lines instead of repeating the last pixel, so borderless art no longer shows streaks when the cut is slightly off. Card size, position
