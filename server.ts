@@ -328,6 +328,7 @@ async function startServer() {
     enhanceContrast?: boolean;
     maxDimension?: number;
     tileSize?: number;
+    reachFullDpi?: boolean;  // output at least 1200 dpi, whatever the AI scale
     workers?: number;
   }
 
@@ -538,9 +539,15 @@ async function startServer() {
         if (tta) args.push('-x');
         // upscayl-bin ignores both -s and -w when they are given together, and writes the full x4 image
         // (137 MP for a 1000 dpi card): give one only. The cap never goes below the source width.
-        const srcWidth = readImageSize(path.resolve(inputPath))?.width || 0;
+        const src = readImageSize(path.resolve(inputPath));
+        const srcWidth = src?.width || 0;
+        // width of the output for 1200 dpi (the engine always computes x4, so this costs no extra time)
+        const fullWidth = src && opts.reachFullDpi
+          ? Math.ceil(FULL_DPI * cardWidthMm(src.width, src.height) / 25.4 * src.width / Math.min(src.width, src.height)) : 0;
         if (srcWidth > 0 && srcWidth * scaleFactor > maxDimension) {
-          args.push('-w', Math.max(srcWidth, maxDimension).toString());
+          args.push('-w', Math.max(srcWidth, maxDimension, fullWidth).toString());
+        } else if (fullWidth > srcWidth * scaleFactor) {
+          args.push('-w', fullWidth.toString());
         } else {
           args.push('-s', scaleFactor.toString());
         }
@@ -1360,6 +1367,63 @@ except Exception:
     out[i] = file;
     return out;
   };
+
+  // Print resolution of a card image, from its pixel size (header only). The card's physical width is
+  // 63 mm plus the bleed worked out from the aspect ratio (same rule as zone_upscale.py). It counts
+  // pixels: a file someone already enlarged shows its pixel count, not its real sharpness.
+  const FULL_DPI = 1200;
+  const FULL_DPI_MIN = 1180;  // MPCFill "1200 DPI" renders come out at about 1195
+  const cardWidthMm = (w: number, h: number): number => {
+    const r = Math.min(w, h) / Math.max(w, h);
+    if (Math.abs(r - 63 / 88) < 0.004) return 63;
+    const b = (63 - 88 * r) / (2 * r - 2);
+    return b > 0 && b <= 6 ? 63 + 2 * b : 63;
+  };
+  const dpiCache = new Map<string, { mtime: number; size: number; width: number; height: number; dpi: number }>();
+  const imageDpi = (file: string): { width: number; height: number; dpi: number } | null => {
+    try {
+      const st = fs.statSync(file);
+      const cached = dpiCache.get(file);
+      if (cached && cached.mtime === st.mtimeMs && cached.size === st.size) return cached;
+      const d = readImageSize(file);
+      if (!d || !d.width || !d.height) return null;
+      const dpi = Math.round(Math.min(d.width, d.height) / (cardWidthMm(d.width, d.height) / 25.4));
+      const entry = { mtime: st.mtimeMs, size: st.size, width: d.width, height: d.height, dpi };
+      dpiCache.set(file, entry);
+      return entry;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  // Resolution of every image of a view (project, library, plugins), for the DPI badges
+  app.get('/api/cards/dpi', (req: any, res: any) => {
+    try {
+      const view = String(req.query.view || 'project');
+      const base = view === 'library' ? libraryPath : view === 'plugins' ? pluginsPath : path.join(scmPath, 'game');
+      const items: Record<string, { dpi: number; width: number; height: number; full: boolean; originalDpi?: number }> = {};
+      for (const section of ['front', 'back', 'double_sided']) {
+        const dir = path.join(base, section);
+        if (!fs.existsSync(dir)) continue;
+        for (const name of fs.readdirSync(dir)) {
+          if (name.startsWith('.') || !/\.(png|jpe?g|webp)$/i.test(name)) continue;
+          const file = path.join(dir, name);
+          const d = imageDpi(file);
+          if (!d) continue;
+          const orig = getOriginalPath(file);
+          const o = fs.existsSync(orig) ? imageDpi(orig) : null;
+          items[`${section}:${name}`] = {
+            dpi: d.dpi, width: d.width, height: d.height, full: d.dpi >= FULL_DPI_MIN,
+            ...(o && o.width < d.width ? { originalDpi: o.dpi } : {}),
+          };
+        }
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.json({ view, items });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || String(err) });
+    }
+  });
 
   app.get('/api/image-profile', async (req: any, res: any) => {
     try {
@@ -8677,7 +8741,9 @@ fi
         scope = 'all',
         maxDimension = 4096,
         workers = 1,
-        tileSize = 0
+        tileSize = 0,
+        skipFullDpi = false,
+        reachFullDpi = false
       } = req.body;
       let targetPaths: string[] = [];
 
@@ -8728,6 +8794,20 @@ fi
 
       targetPaths = Array.from(new Set(targetPaths));
 
+      // Leave out the images that already are at 1200 dpi (judged on the current file, upscaled or not)
+      let skipped = 0;
+      if (skipFullDpi) {
+        const before = targetPaths.length;
+        targetPaths = targetPaths.filter(p => (imageDpi(p)?.dpi ?? 0) < FULL_DPI_MIN);
+        skipped = before - targetPaths.length;
+        if (skipped > 0 && targetPaths.length === 0) {
+          const result = { success: true, count: 0, total: 0, skipped, aiCount: 0, fallbackCount: 0, model };
+          if (pingInterval) clearInterval(pingInterval);
+          if (isStream) { sendEvent('done', result); return res.end(); }
+          return res.json(result);
+        }
+      }
+
       if (targetPaths.length === 0) {
         if (isStream) {
           sendEvent('error', { message: 'No valid card images found to upscale.' });
@@ -8745,7 +8825,8 @@ fi
         enhanceContrast: !!enhanceContrast,
         maxDimension: Number(maxDimension) || 4096,
         tileSize: Number(tileSize) || 0,
-        workers: Number(workers) || 1
+        workers: Number(workers) || 1,
+        reachFullDpi: !!reachFullDpi
       };
 
       // ---- Zone upscale: OCR text zones + UltraSharp on text, UltraMix detail on the art (zone_upscale.py)
@@ -8823,7 +8904,7 @@ fi
           return fail(fatal || `Zone upscale failed: ${stderr.trim().split('\n').slice(-3).join(' ')}`);
         }
         if (pingInterval) clearInterval(pingInterval);
-        const result = { success: true, count, total, engine: 'zone', aiCount: count, fallbackCount: 0, model: 'zone', errors };
+        const result = { success: true, count, total, skipped, engine: 'zone', aiCount: count, fallbackCount: 0, model: 'zone', errors };
         if (isStream) { sendEvent('done', result); return res.end(); }
         return res.json(result);
       }
@@ -8902,6 +8983,7 @@ fi
           success: true,
           count,
           total: targetPaths.length,
+          skipped,
           engine: upscayl.available ? 'upscayl-ai' : 'fallback',
           aiCount: engineReport.ai,
           fallbackCount: engineReport.fallback,
@@ -8914,6 +8996,7 @@ fi
         success: true, 
         count, 
         total: targetPaths.length, 
+        skipped,
         engine: upscayl.available ? 'upscayl-ai' : 'fallback',
         aiCount: engineReport.ai,
         fallbackCount: engineReport.fallback,

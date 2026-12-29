@@ -12,6 +12,11 @@ Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 - Upscale models other than Zone: AI Scale and the 4K cap are applied again. The engine ignored them when both were
   sent and always wrote the full x4 image (137 megapixels for a 1000 dpi card instead of 23), slow to save and very
   heavy. TTA cards that need more than 2 minutes are no longer interrupted.
+- DPI badge on every card (project, Saved Cards, Card Fetcher): green at 1200 dpi, amber from 600, red below. It counts
+  pixels, bleed taken into account; hover it for the pixel size and the original resolution of an upscaled card.
+- "Upscale below 1200 dpi (n)" button on each of these tabs: upscales only the images that need it, with the model chosen
+  in Upscayl AI Engine, and always brings them to 1200 dpi (AI Scale raised when it is not enough).
+- New option "Skip cards already at 1200 dpi" (off by default) for Upscale All and multiple selections.
 
 ## 3.0.12-mu.9
 - Images without bleed (Scryfall, Conjurer FR, scans): the thin bleed around the card now continues the drawing in the

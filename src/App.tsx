@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useContext } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -91,6 +91,29 @@ export interface GpuVramInfo {
   source?: string;
 }
 
+// Print resolution of each image of the current view, by "section:name" (from /api/cards/dpi)
+type DpiInfo = { dpi: number; width: number; height: number; full: boolean; originalDpi?: number };
+const DpiContext = React.createContext<Record<string, DpiInfo>>({});
+
+// Green: 1200 dpi. Amber: 600 dpi or more. Red: below 600 dpi (the printer's own resolution).
+function DpiBadge({ id }: { id: string }) {
+  const info = useContext(DpiContext)[id];
+  if (!info) return null;
+  return (
+    <div
+      className={cn(
+        "px-1.5 py-0.5 rounded-md text-[9px] font-bold font-mono shadow-md border backdrop-blur-md whitespace-nowrap",
+        info.full ? "bg-emerald-600/90 text-white border-emerald-400/60"
+          : info.dpi >= 600 ? "bg-amber-500/90 text-black border-amber-300/60"
+            : "bg-red-600/90 text-white border-red-400/60"
+      )}
+      title={`${info.width}x${info.height} px = ${info.dpi} dpi on the card${info.originalDpi ? ` (upscaled, original ${info.originalDpi} dpi)` : ''}`}
+    >
+      {info.dpi} DPI
+    </div>
+  );
+}
+
 export interface UpscaleConfig {
   scaleFactor: 2 | 3 | 4;
   model: 'zone' | 'high-fidelity-4x' | 'digital-art-4x' | 'ultrasharp-4x' | 'remacri-4x' | 'ultramix-balanced-4x' | 'upscayl-standard-4x' | 'upscayl-lite-4x';
@@ -100,6 +123,7 @@ export interface UpscaleConfig {
   maxDimension: number;
   workers: number;
   tileSize: number;
+  skipFullDpi: boolean;
 }
 
 export interface ReleaseAsset {
@@ -155,7 +179,8 @@ export const defaultUpscaleConfig: UpscaleConfig = {
   scope: 'all',
   maxDimension: 4096,
   workers: 1,
-  tileSize: 0
+  tileSize: 0,
+  skipFullDpi: false
 };
 
 export const getModelShortName = (modelKey: string): string => {
@@ -2739,7 +2764,20 @@ export default function App() {
     });
   };
 
-  const handleUpscale = async (identities?: string[], allInView = false, customConfig?: Partial<UpscaleConfig>) => {
+  // Resolution of the images of the current view: badges on the cards, "Upscale below 1200 dpi" button
+  const [dpiMap, setDpiMap] = useState<Record<string, DpiInfo>>({});
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/cards/dpi?view=${assetViewMode}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled) setDpiMap(d?.items || {}); })
+      .catch(() => { });
+    return () => { cancelled = true; };
+  }, [assetViewMode, status, globalCacheBust, cacheBusts]);
+  const lowDpiCards = useMemo(() => Object.keys(dpiMap).filter(k => !dpiMap[k].full), [dpiMap]);
+
+  // onlyLowDpi: leave the images already at 1200 dpi alone, and bring the others to 1200 dpi at least
+  const handleUpscale = async (identities?: string[], allInView = false, customConfig?: Partial<UpscaleConfig>, onlyLowDpi = false) => {
     // Without Upscayl the server only enlarges the image (plain resize, no AI): bigger file, no
     // visible gain, and the before/after slider shows no difference. Ask before doing that.
     try {
@@ -2789,7 +2827,10 @@ export default function App() {
           scope: allInView ? 'all' : (identities ? 'selected' : 'all'),
           maxDimension: cfg.maxDimension,
           workers: cfg.workers || 1,
-          tileSize: cfg.tileSize !== undefined ? cfg.tileSize : 0
+          tileSize: cfg.tileSize !== undefined ? cfg.tileSize : 0,
+          // a single card asked for by name is always done
+          skipFullDpi: onlyLowDpi || (!!cfg.skipFullDpi && (allInView || (identities?.length || 0) > 1)),
+          reachFullDpi: onlyLowDpi
         }),
         signal: abortController.signal
       });
@@ -2854,6 +2895,7 @@ export default function App() {
       if (data && data.success) {
         const aiCount = Number(data.aiCount ?? (data.engine === 'upscayl-ai' ? data.count : 0));
         const fallbackCount = Number(data.fallbackCount ?? (data.engine === 'fallback' ? data.count : 0));
+        if (data.skipped > 0) addLog(`[Upscale] ${data.skipped} image(s) already at 1200 dpi: skipped.`);
         if (data.engine === 'zone') {
           addLog(`[Action: Zone upscale] Upscaled ${data.count} card image(s) at 1200 dpi (text: UltraSharp, art detail: UltraMix Balanced).`);
           for (const err of (data.errors || [])) addLog(`[Error: Zone upscale] ${err}`);
@@ -2866,7 +2908,7 @@ export default function App() {
         if (data.total && data.count < data.total) {
           addLog(`[Error: Upscayl AI] ${data.total - data.count} card image(s) failed, see scmui-server-error.log / console.`);
         }
-        setTaskProgress({ current: data.count, total: data.total || data.count, message: data.engine === 'zone' ? `Zone upscale: ${data.count} card image(s) at 1200 dpi!` : `Upscaled ${data.count} card image(s) with Upscayl (${cfg.scaleFactor}x HD)!` });
+        setTaskProgress({ current: data.count, total: data.total || data.count, message: data.count === 0 && data.skipped > 0 ? `Nothing to do: ${data.skipped} image(s) already at 1200 dpi.` : data.engine === 'zone' ? `Zone upscale: ${data.count} card image(s) at 1200 dpi!` : `Upscaled ${data.count} card image(s) with Upscayl (${cfg.scaleFactor}x HD)!` });
 
         // Invalidate image cache and clear in-memory uploaded blobs so that freshly upscaled images load immediately in the UI
         const now = Date.now();
@@ -5709,6 +5751,7 @@ export default function App() {
   };
 
   return (
+    <DpiContext.Provider value={dpiMap}>
     <div className={cn("flex h-screen bg-[#0a0a0c] text-[#e1e1e6] font-sans selection:bg-primary-500/30 overflow-hidden", isDragSelecting && "touch-none")}>
       <ErrorBanner logs={logs} />
       <AnimatePresence>
@@ -6919,6 +6962,27 @@ export default function App() {
                       {/* Right side controls: Action buttons, Refresh, Filters, Slider */}
                       <div className="flex flex-wrap items-center justify-start md:justify-end gap-3 w-full md:w-auto">
                         <div className="flex flex-wrap items-center justify-center gap-2">
+                          {Object.keys(dpiMap).length > 0 && (lowDpiCards.length > 0 ? (
+                            <button
+                              onClick={() => {
+                                const view = assetViewMode === 'project' ? 'Current Project' : assetViewMode === 'library' ? 'Saved Cards' : 'Card Fetcher';
+                                const model = upscaleConfig.model === 'zone' ? 'Zone upscale' : `${getModelShortName(upscaleConfig.model)}${upscaleConfig.tta ? ' + TTA' : ''}`;
+                                if (!window.confirm(tr('upscale.confirmLow', { n: lowDpiCards.length, view, model }))) return;
+                                handleUpscale(lowDpiCards, false, undefined, true);
+                              }}
+                              disabled={!!taskProgress}
+                              title="Upscale every image of this tab that is below 1200 dpi, with the model chosen in Upscayl AI Engine"
+                              className="flex items-center gap-2 px-4 py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold transition-all active:scale-95 disabled:opacity-40"
+                            >
+                              <Sparkles size={14} />
+                              Upscale below 1200 dpi ({lowDpiCards.length})
+                            </button>
+                          ) : (
+                            <span className="flex items-center gap-2 px-3 py-2 text-emerald-400 text-xs font-bold">
+                              <CheckCircle size={14} />
+                              All at 1200 dpi
+                            </span>
+                          ))}
                           {assetViewMode === 'plugins' && (() => {
                             // Every downloaded card in Card Fetcher -> Project in one click
                             const all = [
@@ -8111,6 +8175,24 @@ export default function App() {
                                           <div className={cn("w-4 h-4 rounded-md border flex items-center justify-center shrink-0", upscaleConfig.maxDimension === 4096 ? "bg-primary-600 border-primary-500 text-white" : "border-white/20")}>
                                             {upscaleConfig.maxDimension === 4096 && <Check size={12} />}
                                           </div>
+                                        </div>
+                                      </div>
+
+                                      {/* Skip images already at 1200 dpi */}
+                                      <div
+                                        onClick={() => updateUpscaleConfig({ skipFullDpi: !upscaleConfig.skipFullDpi })}
+                                        className={cn(
+                                          "p-2.5 rounded-xl border flex items-center justify-between cursor-pointer select-none transition-all",
+                                          upscaleConfig.skipFullDpi ? "bg-primary-500/10 border-primary-500/30 text-white" : "bg-[#121318] border-white/10 text-white/60 hover:border-white/20"
+                                        )}
+                                        title="Applies to Upscale All and to a selection of several cards. A single card is always upscaled."
+                                      >
+                                        <div className="min-w-0 pr-1">
+                                          <span className="text-xs font-semibold block truncate">Skip cards already at 1200 dpi</span>
+                                          <span className="text-[9px] opacity-60 block truncate">Upscale All and multiple selections; a single card is always upscaled</span>
+                                        </div>
+                                        <div className={cn("w-4 h-4 rounded-md border flex items-center justify-center shrink-0", upscaleConfig.skipFullDpi ? "bg-primary-600 border-primary-500 text-white" : "border-white/20")}>
+                                          {upscaleConfig.skipFullDpi && <Check size={12} />}
                                         </div>
                                       </div>
 
@@ -12586,6 +12668,7 @@ export default function App() {
       </AnimatePresence>
 
     </div>
+    </DpiContext.Provider>
   );
 }
 
@@ -13172,10 +13255,12 @@ const _AssetItem: React.FC<AssetItemProps> = ({
               </div>
             )}
 
+            <div className="absolute bottom-2 right-2 z-20 flex flex-col items-end gap-1">
+              <DpiBadge id={`${type}:${name}`} />
             {profile && (
               <div
                 className={cn(
-                  "absolute bottom-2 right-2 z-20 px-1.5 py-0.5 rounded-md text-[9px] font-bold shadow-md border backdrop-blur-md",
+                  "px-1.5 py-0.5 rounded-md text-[9px] font-bold shadow-md border backdrop-blur-md",
                   profile.category === 'unknown'
                     ? "bg-red-600/90 text-white border-red-400/60"
                     : profile.category === 'mpc_cardsize' || profile.category === 'no_bleed'
@@ -13187,6 +13272,7 @@ const _AssetItem: React.FC<AssetItemProps> = ({
                 {profile.label}
               </div>
             )}
+            </div>
 
             {(type === 'front' || type === 'double_sided') && !selected && assetViewMode !== 'library' && (
               <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-3 text-center select-none">
@@ -13231,6 +13317,7 @@ const _AssetItem: React.FC<AssetItemProps> = ({
                   </div>
                 )}
               </div>
+              {backFace && <div className="absolute bottom-2 right-2 z-20"><DpiBadge id={`${backFace.folder}:${backFace.name}`} /></div>}
             </div>
           )}
         </motion.div>
