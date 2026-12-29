@@ -26,6 +26,7 @@ Prints one JSON line per file: {"file", "ok", "size", "text_boxes", "seconds"} o
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -80,10 +81,12 @@ def lanczos(img, size):
                                 .resize(size, Image.LANCZOS)) for c in range(3)], axis=-1)
 
 
-def physical_width_mm(w, h):
+def physical_width_mm(w, h, name=""):
     """Card width in mm, bleed included, from the aspect ratio: a 63x88 card with the same bleed b on
     every side has (63+2b)/(88+2b) = w/h. No bleed or an unusual ratio: 63 mm."""
     r = w / h
+    if abs(r - CARD_W_MM / CARD_H_MM) < 0.004 and re.search(r"\(MPC\b", name, re.I):
+        return CARD_W_MM + 2 * 2.8      # MPCFill images carry bleed even with card proportions
     if abs(r - CARD_W_MM / CARD_H_MM) < 0.004 or r >= 1:
         return CARD_W_MM
     b = (CARD_W_MM - CARD_H_MM * r) / (2 * r - 2)
@@ -256,7 +259,7 @@ def process(path: Path, engine, a):
     t0 = time.time()
     src, alpha = load_card(path)
     h0, w0 = src.shape[:2]
-    width_mm = physical_width_mm(w0, h0)
+    width_mm = physical_width_mm(w0, h0, path.name)
     k = a.target_dpi / MM_PER_INCH * width_mm / w0
     W, H = max(1, round(w0 * k)), max(1, round(h0 * k))
     if W <= w0:

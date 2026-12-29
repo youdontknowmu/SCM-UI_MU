@@ -543,7 +543,7 @@ async function startServer() {
         const srcWidth = src?.width || 0;
         // width of the output for 1200 dpi (the engine always computes x4, so this costs no extra time)
         const fullWidth = src && opts.reachFullDpi
-          ? Math.ceil(FULL_DPI * cardWidthMm(src.width, src.height) / 25.4 * src.width / Math.min(src.width, src.height)) : 0;
+          ? Math.ceil(FULL_DPI * cardWidthMm(src.width, src.height, path.basename(inputPath)) / 25.4 * src.width / Math.min(src.width, src.height)) : 0;
         if (srcWidth > 0 && srcWidth * scaleFactor > maxDimension) {
           args.push('-w', Math.max(srcWidth, maxDimension, fullWidth).toString());
         } else if (fullWidth > srcWidth * scaleFactor) {
@@ -1373,9 +1373,10 @@ except Exception:
   // pixels: a file someone already enlarged shows its pixel count, not its real sharpness.
   const FULL_DPI = 1200;
   const FULL_DPI_MIN = 1180;  // MPCFill "1200 DPI" renders come out at about 1195
-  const cardWidthMm = (w: number, h: number): number => {
+  const cardWidthMm = (w: number, h: number, name: string): number => {
     const r = Math.min(w, h) / Math.max(w, h);
-    if (Math.abs(r - 63 / 88) < 0.004) return 63;
+    // MPCFill images carry bleed even with card proportions (2.8 mm, same as their crop)
+    if (Math.abs(r - 63 / 88) < 0.004) return /\(MPC\b/i.test(name) ? 68.6 : 63;
     const b = (63 - 88 * r) / (2 * r - 2);
     return b > 0 && b <= 6 ? 63 + 2 * b : 63;
   };
@@ -1387,7 +1388,7 @@ except Exception:
       if (cached && cached.mtime === st.mtimeMs && cached.size === st.size) return cached;
       const d = readImageSize(file);
       if (!d || !d.width || !d.height) return null;
-      const dpi = Math.round(Math.min(d.width, d.height) / (cardWidthMm(d.width, d.height) / 25.4));
+      const dpi = Math.round(Math.min(d.width, d.height) / (cardWidthMm(d.width, d.height, path.basename(file)) / 25.4));
       const entry = { mtime: st.mtimeMs, size: st.size, width: d.width, height: d.height, dpi };
       dpiCache.set(file, entry);
       return entry;

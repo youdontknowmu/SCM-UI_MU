@@ -16,6 +16,8 @@ Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
   pixels, bleed taken into account; hover it for the pixel size and the original resolution of an upscaled card.
 - "Upscale below 1200 dpi (n)" button on each of these tabs: upscales only the images that need it, with the model chosen
   in Upscayl AI Engine, and always brings them to 1200 dpi (AI Scale raised when it is not enough).
+- MPCFill images with card proportions (1488x2079, "560 DPI"): their bleed now counts, for the badge and for the size
+  of an upscale (Zone included), so that the printed card really is at 1200 dpi.
 - New option "Skip cards already at 1200 dpi" (off by default) for Upscale All and multiple selections.
 
 ## 3.0.12-mu.9
