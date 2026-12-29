@@ -9,6 +9,9 @@ Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
   deleting data is only asked when SCMUI is really uninstalled, and No is the default. (The uninstaller of the previous
   version runs during an update, so this starts with the update after mu.10.)
 - Current Project turns yellow while a sheet has free slots, on its own tab too.
+- Upscale models other than Zone: AI Scale and the 4K cap are applied again. The engine ignored them when both were
+  sent and always wrote the full x4 image (137 megapixels for a 1000 dpi card instead of 23), slow to save and very
+  heavy. TTA cards that need more than 2 minutes are no longer interrupted.
 
 ## 3.0.12-mu.9
 - Images without bleed (Scryfall, Conjurer FR, scans): the thin bleed around the card now continues the drawing in the

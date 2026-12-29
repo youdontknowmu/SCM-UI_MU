@@ -531,14 +531,18 @@ async function startServer() {
         const args = [
           '-i', path.resolve(inputPath),
           '-o', tempOut,
-          '-s', scaleFactor.toString(),
           '-m', upscayl.modelsDir,
           '-n', upscaylModel,
           '-f', 'png'
         ];
         if (tta) args.push('-x');
-        if (maxDimension > 0 && maxDimension < 8192) {
-          args.push('-w', maxDimension.toString());
+        // upscayl-bin ignores both -s and -w when they are given together, and writes the full x4 image
+        // (137 MP for a 1000 dpi card): give one only. The cap never goes below the source width.
+        const srcWidth = readImageSize(path.resolve(inputPath))?.width || 0;
+        if (srcWidth > 0 && srcWidth * scaleFactor > maxDimension) {
+          args.push('-w', Math.max(srcWidth, maxDimension).toString());
+        } else {
+          args.push('-s', scaleFactor.toString());
         }
         if (opts.tileSize && Number(opts.tileSize) > 0) {
           args.push('-t', Number(opts.tileSize).toString());
@@ -546,7 +550,7 @@ async function startServer() {
 
         const { execFile } = await import('child_process');
         await new Promise<void>((resolve, reject) => {
-          execFile(upscayl.binPath, args, { timeout: 120000, encoding: 'utf8' }, (err) => {
+          execFile(upscayl.binPath, args, { timeout: 600000, encoding: 'utf8' }, (err) => {
             if (err) reject(err);
             else resolve();
           });

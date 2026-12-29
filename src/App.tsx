@@ -8087,7 +8087,7 @@ export default function App() {
                                           title="8x rotational passes to eliminate AI artifacts"
                                         >
                                           <div className="min-w-0 pr-1">
-                                            <span className="text-xs font-semibold block truncate">TTA Quality (Rotational Passes)</span>
+                                            <span className="text-xs font-semibold block truncate">TTA Quality (8 passes, about 8x slower)</span>
                                             <span className="text-[9px] opacity-60 block truncate">8x anti-artifact passes (+25% VRAM)</span>
                                           </div>
                                           <div className={cn("w-4 h-4 rounded-md border flex items-center justify-center shrink-0", upscaleConfig.tta ? "bg-primary-600 border-primary-500 text-white" : "border-white/20")}>
