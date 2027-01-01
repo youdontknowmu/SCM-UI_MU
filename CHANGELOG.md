@@ -3,7 +3,7 @@
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
 ## 3.0.12-mu.11
-- Saved Cards: sort by name, newest first or oldest first (the choice is remembered), and date added under each card. An
+- Saved Cards: sort by name, date added or DPI, both ways (the choice is remembered), and date added under each card. An
   upscale does not change that date. Cards saved before this version use the creation date of their file.
 
 ## 3.0.12-mu.10

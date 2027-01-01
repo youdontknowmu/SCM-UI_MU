@@ -98,7 +98,8 @@ const DpiContext = React.createContext<Record<string, DpiInfo>>({});
 // Date each Saved Card was added (ms), by "section:name"; empty outside Saved Cards
 const AddedContext = React.createContext<Record<string, number>>({});
 const NO_DATES: Record<string, number> = {};
-type LibrarySort = 'name' | 'newest' | 'oldest';
+const LIBRARY_SORTS = ['name', 'newest', 'oldest', 'dpi-low', 'dpi-high'] as const;
+type LibrarySort = typeof LIBRARY_SORTS[number];
 
 function AddedDate({ id }: { id: string }) {
   const t = useContext(AddedContext)[id];
@@ -1929,20 +1930,26 @@ export default function App() {
   }, [activeTab]);
 
   // Computed state
+  const [dpiMap, setDpiMap] = useState<Record<string, DpiInfo>>({});
   const [librarySort, setLibrarySort] = useState<LibrarySort>(() => {
     const v = localStorage.getItem('scm_library_sort');
-    return v === 'newest' || v === 'oldest' ? v : 'name';
+    return LIBRARY_SORTS.find(x => x === v) || 'name';
   });
   // Sorted here, once, so that the grid and the Shift selection follow the same order
   const sortedLibrary = useMemo(() => {
     const lib = status?.library;
     if (!lib || librarySort === 'name') return lib;
     const dates = status?.libraryAdded || NO_DATES;
-    const dir = librarySort === 'newest' ? -1 : 1;
-    const sort = (section: string, names: string[] = []) => [...names].sort((a, b) =>
-      dir * ((dates[`${section}:${a}`] || 0) - (dates[`${section}:${b}`] || 0)) || a.localeCompare(b));
+    const byDpi = librarySort === 'dpi-low' || librarySort === 'dpi-high';
+    const dir = librarySort === 'newest' || librarySort === 'dpi-high' ? -1 : 1;
+    const value = (key: string) => (byDpi ? dpiMap[key]?.dpi : dates[key]);
+    const sort = (section: string, names: string[] = []) => [...names].sort((a, b) => {
+      const va = value(`${section}:${a}`), vb = value(`${section}:${b}`);
+      if (!va || !vb) return (va ? 0 : 1) - (vb ? 0 : 1) || a.localeCompare(b);  // unknown: at the end
+      return dir * (va - vb) || a.localeCompare(b);
+    });
     return { ...lib, fronts: sort('front', lib.fronts), backs: sort('back', lib.backs), double_sided: sort('double_sided', lib.double_sided) };
-  }, [status, librarySort]);
+  }, [status, librarySort, librarySort.startsWith('dpi') ? dpiMap : null]);
   const getCurrentAssets = () => {
     if (assetViewMode === 'project') return status?.assets;
     if (assetViewMode === 'library') return sortedLibrary;
@@ -2792,7 +2799,6 @@ export default function App() {
   };
 
   // Resolution of the images of the current view: badges on the cards, "Upscale below 1200 dpi" button
-  const [dpiMap, setDpiMap] = useState<Record<string, DpiInfo>>({});
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/cards/dpi?view=${assetViewMode}`)
@@ -7145,6 +7151,8 @@ export default function App() {
                               <option value="name">Name A-Z</option>
                               <option value="newest">Newest first</option>
                               <option value="oldest">Oldest first</option>
+                              <option value="dpi-low">Lowest DPI first</option>
+                              <option value="dpi-high">Highest DPI first</option>
                             </select>
                             <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
                           </div>
