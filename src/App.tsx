@@ -95,6 +95,19 @@ export interface GpuVramInfo {
 type DpiInfo = { dpi: number; width: number; height: number; full: boolean; originalDpi?: number };
 const DpiContext = React.createContext<Record<string, DpiInfo>>({});
 
+// Date each Saved Card was added (ms), by "section:name"; empty outside Saved Cards
+const AddedContext = React.createContext<Record<string, number>>({});
+const NO_DATES: Record<string, number> = {};
+const LIBRARY_SORTS = ['name', 'newest', 'oldest', 'dpi-low', 'dpi-high'] as const;
+type LibrarySort = typeof LIBRARY_SORTS[number];
+
+function AddedDate({ id }: { id: string }) {
+  const t = useContext(AddedContext)[id];
+  if (!t) return null;
+  const d = new Date(t);
+  return <span title={`Added to Saved Cards: ${d.toLocaleString()}`}> · {d.toLocaleDateString()}</span>;
+}
+
 // Green: 1200 dpi. Amber: 600 dpi or more. Red: below 600 dpi (the printer's own resolution).
 function DpiBadge({ id }: { id: string }) {
   const info = useContext(DpiContext)[id];
@@ -950,6 +963,7 @@ interface AppStatus {
   dependenciesOk: boolean;
   assets?: AssetData;
   library?: AssetData;
+  libraryAdded?: Record<string, number>;  // "section:name" -> date added (ms)
   plugins?: AssetData;
   savedProjects?: string[];
   integrityOk?: boolean;
@@ -1916,9 +1930,29 @@ export default function App() {
   }, [activeTab]);
 
   // Computed state
+  const [dpiMap, setDpiMap] = useState<Record<string, DpiInfo>>({});
+  const [librarySort, setLibrarySort] = useState<LibrarySort>(() => {
+    const v = localStorage.getItem('scm_library_sort');
+    return LIBRARY_SORTS.find(x => x === v) || 'name';
+  });
+  // Sorted here, once, so that the grid and the Shift selection follow the same order
+  const sortedLibrary = useMemo(() => {
+    const lib = status?.library;
+    if (!lib || librarySort === 'name') return lib;
+    const dates = status?.libraryAdded || NO_DATES;
+    const byDpi = librarySort === 'dpi-low' || librarySort === 'dpi-high';
+    const dir = librarySort === 'newest' || librarySort === 'dpi-high' ? -1 : 1;
+    const value = (key: string) => (byDpi ? dpiMap[key]?.dpi : dates[key]);
+    const sort = (section: string, names: string[] = []) => [...names].sort((a, b) => {
+      const va = value(`${section}:${a}`), vb = value(`${section}:${b}`);
+      if (!va || !vb) return (va ? 0 : 1) - (vb ? 0 : 1) || a.localeCompare(b);  // unknown: at the end
+      return dir * (va - vb) || a.localeCompare(b);
+    });
+    return { ...lib, fronts: sort('front', lib.fronts), backs: sort('back', lib.backs), double_sided: sort('double_sided', lib.double_sided) };
+  }, [status, librarySort, librarySort.startsWith('dpi') ? dpiMap : null]);
   const getCurrentAssets = () => {
     if (assetViewMode === 'project') return status?.assets;
-    if (assetViewMode === 'library') return status?.library;
+    if (assetViewMode === 'library') return sortedLibrary;
     if (assetViewMode === 'plugins') return status?.plugins;
     return undefined;
   };
@@ -2765,7 +2799,6 @@ export default function App() {
   };
 
   // Resolution of the images of the current view: badges on the cards, "Upscale below 1200 dpi" button
-  const [dpiMap, setDpiMap] = useState<Record<string, DpiInfo>>({});
   useEffect(() => {
     let cancelled = false;
     fetch(`/api/cards/dpi?view=${assetViewMode}`)
@@ -2774,6 +2807,52 @@ export default function App() {
       .catch(() => { });
     return () => { cancelled = true; };
   }, [assetViewMode, status, globalCacheBust, cacheBusts]);
+  // Cards saved in the Library by another program (Conjurer FR): looked for when the window gets the focus back,
+  // and every 5 s while Saved Cards is open (both windows side by side). Only file dates are read; the
+  // list is reloaded only when something changed. Not during a task (an upscale changes files itself).
+  const libraryStamp = useRef<Record<string, number> | null>(null);
+  const taskRunning = useRef(false);
+  taskRunning.current = !!taskProgress;
+  useEffect(() => {
+    let busy = false, stopped = false;
+    const check = async () => {
+      if (busy || stopped || document.hidden || taskRunning.current) return;
+      busy = true;
+      try {
+        const items: Record<string, number> = (await (await fetch('/api/library/stamp')).json()).items;
+        const before = libraryStamp.current;
+        if (items && !stopped) {
+          const changed = before ? Object.keys(items).filter(k => items[k] !== before[k]) : [];
+          const removed = before ? Object.keys(before).some(k => !(k in items)) : false;
+          if (changed.length > 0 || removed) {
+            const res = await fetch('/api/status?_=' + Date.now());
+            if (!res.ok) return;  // tried again at the next check
+            const data = await res.json();
+            const replaced = changed.filter(k => k in before!);
+            if (replaced.length > 0) {
+              const now = Date.now();
+              setCacheBusts(prev => ({ ...prev, ...Object.fromEntries(replaced.map(k => [k.slice(k.indexOf(':') + 1), now])) }));
+            }
+            setStatus(data);
+          }
+          libraryStamp.current = items;
+        }
+      } catch (_) {
+      } finally {
+        busy = false;
+      }
+    };
+    check();
+    const timer = assetViewMode === 'library' ? setInterval(check, 5000) : undefined;
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [assetViewMode]);
   const lowDpiCards = useMemo(() => Object.keys(dpiMap).filter(k => !dpiMap[k].full), [dpiMap]);
 
   // onlyLowDpi: leave the images already at 1200 dpi alone, and bring the others to 1200 dpi at least
@@ -5752,6 +5831,7 @@ export default function App() {
 
   return (
     <DpiContext.Provider value={dpiMap}>
+    <AddedContext.Provider value={assetViewMode === 'library' ? status?.libraryAdded || NO_DATES : NO_DATES}>
     <div className={cn("flex h-screen bg-[#0a0a0c] text-[#e1e1e6] font-sans selection:bg-primary-500/30 overflow-hidden", isDragSelecting && "touch-none")}>
       <ErrorBanner logs={logs} />
       <AnimatePresence>
@@ -7100,6 +7180,29 @@ export default function App() {
                             Backs
                           </button>
                         </div>
+
+                        {assetViewMode === 'library' && (
+                          <div className="relative shrink-0">
+                            <select
+                              value={librarySort}
+                              onChange={(e) => {
+                                const v = e.target.value as LibrarySort;
+                                setLibrarySort(v);
+                                localStorage.setItem('scm_library_sort', v);
+                              }}
+                              title="Order of the cards in Saved Cards"
+                              aria-label="Sort Saved Cards"
+                              className="appearance-none bg-[#0a0a0d] border border-white/5 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-white/80 cursor-pointer focus:outline-none focus:border-primary-500/50"
+                            >
+                              <option value="name">Name A-Z</option>
+                              <option value="newest">Newest first</option>
+                              <option value="oldest">Oldest first</option>
+                              <option value="dpi-low">Lowest DPI first</option>
+                              <option value="dpi-high">Highest DPI first</option>
+                            </select>
+                            <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+                          </div>
+                        )}
 
                         <div className="hidden sm:block h-6 w-px bg-white/5" />
 
@@ -12668,6 +12771,7 @@ export default function App() {
       </AnimatePresence>
 
     </div>
+    </AddedContext.Provider>
     </DpiContext.Provider>
   );
 }
@@ -13347,6 +13451,7 @@ const _AssetItem: React.FC<AssetItemProps> = ({
         <p className="text-xs font-medium text-white/60 truncate">{name}</p>
         <p className="text-[10px] text-white/20 font-mono">
           {(type === 'front' || type === 'double_sided') ? (isFlipped ? (backFace?.folder === 'double_sided' ? 'Double-Sided' : 'Standard Back') : 'Front Face') : 'Back Pattern'}
+          <AddedDate id={`${type}:${name}`} />
         </p>
       </div>
     </div>
