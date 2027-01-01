@@ -2,6 +2,10 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.12
+- A running upscale stays visible: any other action (adding a card, an upload, a fetch...) used to remove its progress and its
+  Cancel button, as if it had been canceled, while it went on. Only one upscale runs at a time.
+
 ## 3.0.12-mu.11
 - Saved Cards: sort by name, date added or DPI, both ways (the choice is remembered), and date added under each card. An
   upscale does not change that date. Cards saved before this version use the creation date of their file.

@@ -99,6 +99,15 @@ const DpiContext = React.createContext<Record<string, DpiInfo>>({});
 const AddedContext = React.createContext<Record<string, number>>({});
 const NO_DATES: Record<string, number> = {};
 const LIBRARY_SORTS = ['name', 'newest', 'oldest', 'dpi-low', 'dpi-high'] as const;
+interface TaskProgress {
+  current: number;
+  total: number;
+  message: string;
+  percent?: number;
+  isComplete?: boolean;
+  totalUnknown?: boolean;
+  activeWorkers?: Record<string | number, { cardName: string; status: 'upscaling' | 'completed' }>;
+}
 type LibrarySort = typeof LIBRARY_SORTS[number];
 
 function AddedDate({ id }: { id: string }) {
@@ -2738,15 +2747,12 @@ export default function App() {
   const [enlargedImage, setEnlargedImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [taskProgress, setTaskProgress] = useState<{
-    current: number;
-    total: number;
-    message: string;
-    percent?: number;
-    isComplete?: boolean;
-    totalUnknown?: boolean;
-    activeWorkers?: Record<string | number, { cardName: string; status: 'upscaling' | 'completed' }>;
-  } | null>(null);
+  // An upscale can last minutes: it has its own progress and its own Cancel, so that the other actions
+  // (add a card, upload, fetch...) never hide it or take its Cancel button while it goes on
+  const [upscaleProgress, setUpscaleProgress] = useState<TaskProgress | null>(null);
+  const [upscaleController, setUpscaleController] = useState<AbortController | null>(null);
+  const upscaleRunning = useRef(false);
+  const [taskProgress, setTaskProgress] = useState<TaskProgress | null>(null);
   const [importConflictData, setImportConflictData] = useState<{ items: string[], destination: 'project' | 'library', source: 'library' | 'project' | 'plugins', collisions: string[], backResolution?: 'check' | 'keep' | 'replace' } | null>(null);
   const [uiLang, setUiLang] = useState<UiLang>(() => detectUiLang());
   useEffect(() => { try { localStorage.setItem('scm_ui_lang', uiLang); } catch {} }, [uiLang]);
@@ -2812,7 +2818,7 @@ export default function App() {
   // list is reloaded only when something changed. Not during a task (an upscale changes files itself).
   const libraryStamp = useRef<Record<string, number> | null>(null);
   const taskRunning = useRef(false);
-  taskRunning.current = !!taskProgress;
+  taskRunning.current = !!taskProgress || upscaleRunning.current;
   useEffect(() => {
     let busy = false, stopped = false;
     const check = async () => {
@@ -2857,6 +2863,10 @@ export default function App() {
 
   // onlyLowDpi: leave the images already at 1200 dpi alone, and bring the others to 1200 dpi at least
   const handleUpscale = async (identities?: string[], allInView = false, customConfig?: Partial<UpscaleConfig>, onlyLowDpi = false) => {
+    if (upscaleRunning.current) {
+      window.alert(tr('upscale.running'));
+      return;
+    }
     // Without Upscayl the server only enlarges the image (plain resize, no AI): bigger file, no
     // visible gain, and the before/after slider shows no difference. Ask before doing that.
     try {
@@ -2874,18 +2884,20 @@ export default function App() {
       }
     } catch (_) { }
 
+    if (upscaleRunning.current) return;
+    upscaleRunning.current = true;
     const abortController = new AbortController();
-    setActiveTaskController(abortController);
+    setUpscaleController(abortController);
 
     try {
       const cfg = { ...upscaleConfig, ...(customConfig || {}) };
       const label = allInView ? 'all deck / view cards' : `${identities?.length || 1} card${(identities?.length || 1) === 1 ? '' : 's'}`;
       const estimatedTotal = identities ? identities.length : 1;
       if (cfg.model === 'zone') {
-        setTaskProgress({ current: 0, total: estimatedTotal, message: `Starting Zone upscale (1200 dpi) for ${label}...` });
+        setUpscaleProgress({ current: 0, total: estimatedTotal, message: `Starting Zone upscale (1200 dpi) for ${label}...` });
         addLog(`[Action: Zone upscale] Text zones with UltraSharp, art detail with UltraMix Balanced, 1200 dpi, for ${label}...`);
       } else {
-        setTaskProgress({ current: 0, total: estimatedTotal, message: `Starting Upscayl AI (${cfg.scaleFactor}x HD) for ${label}...` });
+        setUpscaleProgress({ current: 0, total: estimatedTotal, message: `Starting Upscayl AI (${cfg.scaleFactor}x HD) for ${label}...` });
         addLog(`[Action: Upscayl AI] Initiating ${cfg.scaleFactor}x super-resolution upscaling (Model: ${cfg.model}${cfg.tta ? ', TTA Mode' : ''}) for ${label}...`);
       }
 
@@ -2945,13 +2957,13 @@ export default function App() {
             }
 
             if (eventType === 'start' && eventData) {
-              setTaskProgress({
+              setUpscaleProgress({
                 current: 0,
                 total: eventData.total || 1,
                 message: `Preparing ${eventData.total} card image(s) for Upscayl AI...`
               });
             } else if (eventType === 'progress' && eventData) {
-              setTaskProgress({
+              setUpscaleProgress({
                 current: eventData.current,
                 total: eventData.total,
                 message: eventData.message || `Upscaling ${eventData.cardName || ''}...`,
@@ -2987,7 +2999,7 @@ export default function App() {
         if (data.total && data.count < data.total) {
           addLog(`[Error: Upscayl AI] ${data.total - data.count} card image(s) failed, see scmui-server-error.log / console.`);
         }
-        setTaskProgress({ current: data.count, total: data.total || data.count, message: data.count === 0 && data.skipped > 0 ? `Nothing to do: ${data.skipped} image(s) already at 1200 dpi.` : data.engine === 'zone' ? `Zone upscale: ${data.count} card image(s) at 1200 dpi!` : `Upscaled ${data.count} card image(s) with Upscayl (${cfg.scaleFactor}x HD)!` });
+        setUpscaleProgress({ current: data.count, total: data.total || data.count, message: data.count === 0 && data.skipped > 0 ? `Nothing to do: ${data.skipped} image(s) already at 1200 dpi.` : data.engine === 'zone' ? `Zone upscale: ${data.count} card image(s) at 1200 dpi!` : `Upscaled ${data.count} card image(s) with Upscayl (${cfg.scaleFactor}x HD)!` });
 
         // Invalidate image cache and clear in-memory uploaded blobs so that freshly upscaled images load immediately in the UI
         const now = Date.now();
@@ -3015,19 +3027,20 @@ export default function App() {
         }
       } else if (data) {
         addLog(`[Error: Upscayl AI] ${data.message || data.error || 'Failed to upscale card images.'}`);
-        setTaskProgress({ current: 0, total: 1, message: `Upscale failed.` });
+        setUpscaleProgress({ current: 0, total: 1, message: `Upscale failed.` });
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         addLog(`[Action: Upscayl AI] Upscale canceled by user.`);
-        setTaskProgress({ current: 0, total: 1, message: 'Upscale canceled.' });
+        setUpscaleProgress({ current: 0, total: 1, message: 'Upscale canceled.' });
       } else {
         addLog(`[Error: Upscayl AI] ${err?.message || err}`);
-        setTaskProgress({ current: 0, total: 1, message: `Upscale error: ${err?.message || err}` });
+        setUpscaleProgress({ current: 0, total: 1, message: `Upscale error: ${err?.message || err}` });
       }
     } finally {
-      setActiveTaskController(null);
-      setTimeout(() => setTaskProgress(null), 2500);
+      setUpscaleController(null);
+      upscaleRunning.current = false;
+      setTimeout(() => { if (!upscaleRunning.current) setUpscaleProgress(null); }, 2500);
     }
   };
 
@@ -5910,28 +5923,31 @@ export default function App() {
           </motion.div>
         )}
 
-        {taskProgress && (() => {
-          const isComplete = !!taskProgress.isComplete || 
-            taskProgress.message.toLowerCase().startsWith('complete') ||
-            taskProgress.message.toLowerCase().includes('finished') ||
-            taskProgress.message.toLowerCase().includes('successfully') ||
-            taskProgress.message.toLowerCase().includes('saved') ||
-            taskProgress.message.toLowerCase().includes('cleaned') ||
-            taskProgress.message.toLowerCase().startsWith('imported');
+        {(taskProgress || upscaleProgress) && (() => {
+          // a short action shows over the upscale, which comes back right after it
+          const shown = (taskProgress || upscaleProgress)!;
+          const controller = taskProgress ? activeTaskController : upscaleController;
+          const isComplete = !!shown.isComplete || 
+            shown.message.toLowerCase().startsWith('complete') ||
+            shown.message.toLowerCase().includes('finished') ||
+            shown.message.toLowerCase().includes('successfully') ||
+            shown.message.toLowerCase().includes('saved') ||
+            shown.message.toLowerCase().includes('cleaned') ||
+            shown.message.toLowerCase().startsWith('imported');
 
-          const isUnknownTotal = !!taskProgress.totalUnknown || taskProgress.total <= 0;
+          const isUnknownTotal = !!shown.totalUnknown || shown.total <= 0;
 
-          const displayPercent = taskProgress.percent !== undefined
-            ? Math.min(100, Math.max(0, taskProgress.percent))
+          const displayPercent = shown.percent !== undefined
+            ? Math.min(100, Math.max(0, shown.percent))
             : isComplete
               ? 100
               : !isUnknownTotal
-                ? Math.min(95, Math.max(5, Math.round(((Math.max(1, taskProgress.current) - 0.5) / taskProgress.total) * 100)))
+                ? Math.min(95, Math.max(5, Math.round(((Math.max(1, shown.current) - 0.5) / shown.total) * 100)))
                 : 0;
 
-          let displayTitle = taskProgress.message || '';
+          let displayTitle = shown.message || '';
           if (isComplete) {
-            displayTitle = taskProgress.message || 'Complete.';
+            displayTitle = shown.message || 'Complete.';
           } else {
             let clean = displayTitle
               .replace(/\s*\(\s*\d+\s*(?:of|\/)\s*\d+\s*\)\s*\.{0,3}/gi, '')
@@ -5942,7 +5958,7 @@ export default function App() {
               .trim();
 
             if (!clean || /^card\s*\d*$/i.test(clean) || /^image\s*\d*$/i.test(clean)) {
-              displayTitle = (!isUnknownTotal && taskProgress.total > 1) ? 'Fetching Cards...' : 'Fetching Card...';
+              displayTitle = (!isUnknownTotal && shown.total > 1) ? 'Fetching Cards...' : 'Fetching Card...';
             } else {
               displayTitle = clean;
             }
@@ -5955,7 +5971,7 @@ export default function App() {
               exit={{ opacity: 0, y: 50, scale: 0.9 }}
               className="fixed bottom-6 right-6 z-[1000] flex items-center gap-4 p-4 bg-[#0f0f13] rounded-2xl border border-primary-500/30 shadow-[0_8px_32px_-8px_rgba(0,0,0,0.5)] min-w-[300px]"
             >
-              {(isUnknownTotal || (taskProgress.total <= 1 && taskProgress.current === 0)) && !isComplete ? (
+              {(isUnknownTotal || (shown.total <= 1 && shown.current === 0)) && !isComplete ? (
                 <Loader2 className="w-10 h-10 text-primary-500 animate-spin flex-none" />
               ) : (
                 <div className="relative">
@@ -5978,18 +5994,18 @@ export default function App() {
                 </div>
               )}
               <div className="flex flex-col flex-1 pl-2 min-w-0">
-                {taskProgress.activeWorkers && Object.keys(taskProgress.activeWorkers).length > 1 ? (
+                {shown.activeWorkers && Object.keys(shown.activeWorkers).length > 1 ? (
                   <div className="space-y-1.5 py-0.5">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-primary-400 gap-4">
-                      <span>Active Workers ({Object.keys(taskProgress.activeWorkers).length})</span>
-                      {taskProgress.total > 1 && (
+                      <span>Active Workers ({Object.keys(shown.activeWorkers).length})</span>
+                      {shown.total > 1 && (
                         <span className="text-white/60 font-mono">
-                          Card {taskProgress.current} of {taskProgress.total}
+                          Card {shown.current} of {shown.total}
                         </span>
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-w-[460px]">
-                      {Object.entries(taskProgress.activeWorkers).map(([wid, w]) => (
+                      {Object.entries(shown.activeWorkers).map(([wid, w]) => (
                         <div
                           key={wid}
                           className={cn(
@@ -6014,19 +6030,19 @@ export default function App() {
                     <span className="text-sm font-bold text-white/90 truncate" title={displayTitle}>
                       {displayTitle}
                     </span>
-                    {taskProgress.current > 0 && !isComplete && (
+                    {shown.current > 0 && !isComplete && (
                       <span className="text-[11px] font-semibold text-primary-400">
-                        {!isUnknownTotal && taskProgress.total > 1
-                          ? `Card ${taskProgress.current} of ${taskProgress.total}`
-                          : `Card ${taskProgress.current}`}
+                        {!isUnknownTotal && shown.total > 1
+                          ? `Card ${shown.current} of ${shown.total}`
+                          : `Card ${shown.current}`}
                       </span>
                     )}
                   </>
                 )}
               </div>
-              {activeTaskController && !isComplete && (
+              {controller && !isComplete && (
                 <button
-                  onClick={() => activeTaskController.abort()}
+                  onClick={() => controller.abort()}
                   className="px-3 py-1.5 bg-red-500/10 text-red-400 hover:bg-red-500/20 rounded-lg text-xs font-bold transition-colors shrink-0"
                 >
                   Cancel
@@ -7050,7 +7066,7 @@ export default function App() {
                                 if (!window.confirm(tr('upscale.confirmLow', { n: lowDpiCards.length, view, model }))) return;
                                 handleUpscale(lowDpiCards, false, undefined, true);
                               }}
-                              disabled={!!taskProgress}
+                              disabled={!!taskProgress || !!upscaleProgress}
                               title="Upscale every image of this tab that is below 1200 dpi, with the model chosen in Upscayl AI Engine"
                               className="flex items-center gap-2 px-4 py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold transition-all active:scale-95 disabled:opacity-40"
                             >
