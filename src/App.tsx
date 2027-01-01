@@ -2807,6 +2807,52 @@ export default function App() {
       .catch(() => { });
     return () => { cancelled = true; };
   }, [assetViewMode, status, globalCacheBust, cacheBusts]);
+  // Cards saved in the Library by another program (Conjurer FR): looked for when the window gets the focus back,
+  // and every 5 s while Saved Cards is open (both windows side by side). Only file dates are read; the
+  // list is reloaded only when something changed. Not during a task (an upscale changes files itself).
+  const libraryStamp = useRef<Record<string, number> | null>(null);
+  const taskRunning = useRef(false);
+  taskRunning.current = !!taskProgress;
+  useEffect(() => {
+    let busy = false, stopped = false;
+    const check = async () => {
+      if (busy || stopped || document.hidden || taskRunning.current) return;
+      busy = true;
+      try {
+        const items: Record<string, number> = (await (await fetch('/api/library/stamp')).json()).items;
+        const before = libraryStamp.current;
+        if (items && !stopped) {
+          const changed = before ? Object.keys(items).filter(k => items[k] !== before[k]) : [];
+          const removed = before ? Object.keys(before).some(k => !(k in items)) : false;
+          if (changed.length > 0 || removed) {
+            const res = await fetch('/api/status?_=' + Date.now());
+            if (!res.ok) return;  // tried again at the next check
+            const data = await res.json();
+            const replaced = changed.filter(k => k in before!);
+            if (replaced.length > 0) {
+              const now = Date.now();
+              setCacheBusts(prev => ({ ...prev, ...Object.fromEntries(replaced.map(k => [k.slice(k.indexOf(':') + 1), now])) }));
+            }
+            setStatus(data);
+          }
+          libraryStamp.current = items;
+        }
+      } catch (_) {
+      } finally {
+        busy = false;
+      }
+    };
+    check();
+    const timer = assetViewMode === 'library' ? setInterval(check, 5000) : undefined;
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [assetViewMode]);
   const lowDpiCards = useMemo(() => Object.keys(dpiMap).filter(k => !dpiMap[k].full), [dpiMap]);
 
   // onlyLowDpi: leave the images already at 1200 dpi alone, and bring the others to 1200 dpi at least

@@ -1433,6 +1433,22 @@ except Exception:
     }
   });
 
+  // Every image of the Library with its modification time: lets the window notice cards written there by
+  // another program (Conjurer FR, a copy in Explorer) without a restart
+  app.get('/api/library/stamp', (_req: any, res: any) => {
+    const items: Record<string, number> = {};
+    for (const section of ['front', 'back', 'double_sided']) {
+      let names: string[] = [];
+      try { names = fs.readdirSync(path.join(libraryPath, section)); } catch (_) {}
+      for (const name of names) {
+        if (!/\.(png|jpe?g|webp)$/.test(name) || name.includes('.zone_tmp')) continue;
+        try { items[`${section}:${name}`] = Math.round(fs.statSync(path.join(libraryPath, section, name)).mtimeMs); } catch (_) {}
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ items });
+  });
+
   app.get('/api/image-profile', async (req: any, res: any) => {
     try {
       const src = decodeURIComponent(String(req.query.src || '').split('?')[0]);

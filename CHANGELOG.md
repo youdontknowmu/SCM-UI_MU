@@ -5,6 +5,8 @@ Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 ## 3.0.12-mu.11
 - Saved Cards: sort by name, date added or DPI, both ways (the choice is remembered), and date added under each card. An
   upscale does not change that date. Cards saved before this version use the creation date of their file.
+- Cards saved to the Library by another program (Conjurer FR, Explorer) show up by themselves: when SCMUI gets the focus,
+  and within 5 seconds while Saved Cards is open. A card saved again shows its new picture.
 
 ## 3.0.12-mu.10
 - Security: SCMUI only answers its own window. Requests from other websites are refused, the server is no longer open to
