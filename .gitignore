@@ -19,3 +19,6 @@ temp-uploads/
 
 # Upscayl engine, downloaded by `npm run fetch-upscayl` (bundled in the installer)
 /upscayl/
+
+# Dates the cards were added to the Library
+src/Library/.added.json*

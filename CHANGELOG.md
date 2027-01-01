@@ -2,6 +2,10 @@
 
 Fork personnel de [SCM-UI](https://github.com/TomatoMan280/SCM-UI) (3.0.12).
 
+## 3.0.12-mu.11
+- Saved Cards: sort by name, newest first or oldest first (the choice is remembered), and date added under each card. An
+  upscale does not change that date. Cards saved before this version use the creation date of their file.
+
 ## 3.0.12-mu.10
 - Security: SCMUI only answers its own window. Requests from other websites are refused, the server is no longer open to
   the local network (set `SCMUI_LAN=1` to open it), and the Python check can only run a Python program.

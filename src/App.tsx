@@ -95,6 +95,18 @@ export interface GpuVramInfo {
 type DpiInfo = { dpi: number; width: number; height: number; full: boolean; originalDpi?: number };
 const DpiContext = React.createContext<Record<string, DpiInfo>>({});
 
+// Date each Saved Card was added (ms), by "section:name"; empty outside Saved Cards
+const AddedContext = React.createContext<Record<string, number>>({});
+const NO_DATES: Record<string, number> = {};
+type LibrarySort = 'name' | 'newest' | 'oldest';
+
+function AddedDate({ id }: { id: string }) {
+  const t = useContext(AddedContext)[id];
+  if (!t) return null;
+  const d = new Date(t);
+  return <span title={`Added to Saved Cards: ${d.toLocaleString()}`}> · {d.toLocaleDateString()}</span>;
+}
+
 // Green: 1200 dpi. Amber: 600 dpi or more. Red: below 600 dpi (the printer's own resolution).
 function DpiBadge({ id }: { id: string }) {
   const info = useContext(DpiContext)[id];
@@ -950,6 +962,7 @@ interface AppStatus {
   dependenciesOk: boolean;
   assets?: AssetData;
   library?: AssetData;
+  libraryAdded?: Record<string, number>;  // "section:name" -> date added (ms)
   plugins?: AssetData;
   savedProjects?: string[];
   integrityOk?: boolean;
@@ -1916,9 +1929,23 @@ export default function App() {
   }, [activeTab]);
 
   // Computed state
+  const [librarySort, setLibrarySort] = useState<LibrarySort>(() => {
+    const v = localStorage.getItem('scm_library_sort');
+    return v === 'newest' || v === 'oldest' ? v : 'name';
+  });
+  // Sorted here, once, so that the grid and the Shift selection follow the same order
+  const sortedLibrary = useMemo(() => {
+    const lib = status?.library;
+    if (!lib || librarySort === 'name') return lib;
+    const dates = status?.libraryAdded || NO_DATES;
+    const dir = librarySort === 'newest' ? -1 : 1;
+    const sort = (section: string, names: string[] = []) => [...names].sort((a, b) =>
+      dir * ((dates[`${section}:${a}`] || 0) - (dates[`${section}:${b}`] || 0)) || a.localeCompare(b));
+    return { ...lib, fronts: sort('front', lib.fronts), backs: sort('back', lib.backs), double_sided: sort('double_sided', lib.double_sided) };
+  }, [status, librarySort]);
   const getCurrentAssets = () => {
     if (assetViewMode === 'project') return status?.assets;
-    if (assetViewMode === 'library') return status?.library;
+    if (assetViewMode === 'library') return sortedLibrary;
     if (assetViewMode === 'plugins') return status?.plugins;
     return undefined;
   };
@@ -5752,6 +5779,7 @@ export default function App() {
 
   return (
     <DpiContext.Provider value={dpiMap}>
+    <AddedContext.Provider value={assetViewMode === 'library' ? status?.libraryAdded || NO_DATES : NO_DATES}>
     <div className={cn("flex h-screen bg-[#0a0a0c] text-[#e1e1e6] font-sans selection:bg-primary-500/30 overflow-hidden", isDragSelecting && "touch-none")}>
       <ErrorBanner logs={logs} />
       <AnimatePresence>
@@ -7100,6 +7128,27 @@ export default function App() {
                             Backs
                           </button>
                         </div>
+
+                        {assetViewMode === 'library' && (
+                          <div className="relative shrink-0">
+                            <select
+                              value={librarySort}
+                              onChange={(e) => {
+                                const v = e.target.value as LibrarySort;
+                                setLibrarySort(v);
+                                localStorage.setItem('scm_library_sort', v);
+                              }}
+                              title="Order of the cards in Saved Cards"
+                              aria-label="Sort Saved Cards"
+                              className="appearance-none bg-[#0a0a0d] border border-white/5 rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-white/80 cursor-pointer focus:outline-none focus:border-primary-500/50"
+                            >
+                              <option value="name">Name A-Z</option>
+                              <option value="newest">Newest first</option>
+                              <option value="oldest">Oldest first</option>
+                            </select>
+                            <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+                          </div>
+                        )}
 
                         <div className="hidden sm:block h-6 w-px bg-white/5" />
 
@@ -12668,6 +12717,7 @@ export default function App() {
       </AnimatePresence>
 
     </div>
+    </AddedContext.Provider>
     </DpiContext.Provider>
   );
 }
@@ -13347,6 +13397,7 @@ const _AssetItem: React.FC<AssetItemProps> = ({
         <p className="text-xs font-medium text-white/60 truncate">{name}</p>
         <p className="text-[10px] text-white/20 font-mono">
           {(type === 'front' || type === 'double_sided') ? (isFlipped ? (backFace?.folder === 'double_sided' ? 'Double-Sided' : 'Standard Back') : 'Front Face') : 'Back Pattern'}
+          <AddedDate id={`${type}:${name}`} />
         </p>
       </div>
     </div>

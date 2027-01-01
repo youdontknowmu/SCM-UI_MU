@@ -6289,6 +6289,39 @@ fi
     });
   });
 
+  // Date each card was added to the Library (ms), in Library/.added.json. The file dates alone are not
+  // enough: an upscale rewrites the image. A card seen for the first time takes its file's creation date.
+  const addedFile = path.join(libraryPath, '.added.json');
+  let addedDates: Record<string, number> | null = null;
+  const libraryAddedDates = (lists: Record<string, string[]>): Record<string, number> => {
+    if (!addedDates) {
+      try { addedDates = JSON.parse(fs.readFileSync(addedFile, 'utf-8')) || {}; } catch (_) { addedDates = {}; }
+    }
+    const known = addedDates!;
+    const next: Record<string, number> = {};
+    let changed = false;
+    for (const [section, names] of Object.entries(lists)) {
+      for (const name of names) {
+        if (name.includes('.zone_tmp')) continue;
+        const key = `${section}:${name}`;
+        if (typeof known[key] === 'number') { next[key] = known[key]; continue; }
+        try {
+          const st = fs.statSync(path.join(libraryPath, section, name));
+          next[key] = Math.round(st.birthtimeMs || st.mtimeMs);
+          changed = true;
+        } catch (_) {}
+      }
+    }
+    if (changed || Object.keys(known).length !== Object.keys(next).length) {
+      addedDates = next;
+      try {
+        fs.writeFileSync(addedFile + '.tmp', JSON.stringify(next));
+        fs.renameSync(addedFile + '.tmp', addedFile);
+      } catch (_) {}
+    }
+    return next;
+  };
+
   app.get("/api/status", (req, res) => {
     try {
       const fetchScript = path.join(scmPath, 'plugins', 'mtg', 'fetch.py');
@@ -6349,6 +6382,7 @@ fi
         dependenciesOk: toolInstalled,
         assets: { fronts: actualFronts, backs: actualBacks, double_sided: actualDoubleSided },
         library: { fronts: actualLibFronts, backs: actualLibBacks, double_sided: actualLibDoubleSided },
+        libraryAdded: libraryAddedDates({ front: actualLibFronts, back: actualLibBacks, double_sided: actualLibDoubleSided }),
         integrityOk: integrityOk,
         isElectron: isElectron,
         libraryPath: libraryPath,
